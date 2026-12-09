@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = "EVSU Classroom Scheduling & Reservation System"
+    APP_NAME: str = "IT Facility Track"
     SECRET_KEY: str = "super-secret-jwt-key-change-in-prod"
     PASSWORD_SALT: str = "judelang"
     DATABASE_URL: str = "sqlite:///./evsu_classroom.db"
@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_MAX_REQUESTS: int = 60
     RATE_LIMIT_WINDOW_SECONDS: int = 60
     AUTH_RATE_LIMIT_MAX: int = 5
-    MAX_REQUEST_BODY_BYTES: int = 1_048_576  # 1 MB limit
+    MAX_REQUEST_BODY_BYTES: int = 25 * 1024 * 1024  # 25 MB limit
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

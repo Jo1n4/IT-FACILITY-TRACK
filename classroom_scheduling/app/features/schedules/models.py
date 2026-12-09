@@ -27,6 +27,7 @@ class Reservation(Base):
     id = Column(Integer, primary_key=True, index=True)
     classroom_id = Column(Integer, ForeignKey("classrooms.id"), nullable=False, index=True)
     instructor_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    instructor_name = Column(String(255), nullable=True)
     reservation_date = Column(Date, nullable=False, index=True)
     start_time = Column(Time, nullable=False)
     end_time = Column(Time, nullable=False)

@@ -3,20 +3,97 @@
 
 {% macro render_pager(request, pager, param_name, other_params) %}
   {% if pager and pager.total_pages > 1 %}
+    {# Desktop calculation: max 5 numbers #}
+    {% set d_start = pager.page - 2 %}
+    {% if d_start < 1 %}{% set d_start = 1 %}{% endif %}
+    {% set d_end = d_start + 4 %}
+    {% if d_end > pager.total_pages %}
+      {% set d_end = pager.total_pages %}
+      {% set d_start = d_end - 4 %}
+      {% if d_start < 1 %}{% set d_start = 1 %}{% endif %}
+    {% endif %}
+
+    {# Mobile calculation: max 3 numbers #}
+    {% set m_start = pager.page - 1 %}
+    {% if m_start < 1 %}{% set m_start = 1 %}{% endif %}
+    {% set m_end = m_start + 2 %}
+    {% if m_end > pager.total_pages %}
+      {% set m_end = pager.total_pages %}
+      {% set m_start = m_end - 2 %}
+      {% if m_start < 1 %}{% set m_start = 1 %}{% endif %}
+    {% endif %}
+
     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px solid #e5e7eb;">
       <span class="muted" style="font-size: 0.82rem;">Page {{ pager.page }} of {{ pager.total_pages }}</span>
-      <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-        {% for p in range(1, pager.total_pages + 1) %}
+
+      {# DESKTOP BUTTONS (max 5 + arrows if > 5) #}
+      <div class="pager-desktop" style="display: flex; gap: 0.35rem; align-items: center;">
+        {% if pager.total_pages > 5 %}
+          {% set q_prev = {param_name: pager.page - 1} %}
+          {% for k, v in other_params.items() %}{% set _ = q_prev.update({k: v}) %}{% endfor %}
+          <a
+            href="{{ request.url.path }}?{{ q_prev | urlencode }}"
+            class="btn btn-sm btn-outline preserve-scroll-link"
+            style="text-decoration: none; min-width: 32px; justify-content: center; {% if pager.page <= 1 %}pointer-events: none; opacity: 0.45;{% endif %}"
+            aria-label="Previous Page"
+          >&lsaquo;</a>
+        {% endif %}
+
+        {% for p in range(d_start, d_end + 1) %}
           {% set q = {param_name: p} %}
-          {% for k, v in other_params.items() %}
-            {% set _ = q.update({k: v}) %}
-          {% endfor %}
+          {% for k, v in other_params.items() %}{% set _ = q.update({k: v}) %}{% endfor %}
           <a
             href="{{ request.url.path }}?{{ q | urlencode }}"
             class="btn btn-sm {% if p == pager.page %}btn-primary{% else %}btn-outline{% endif %} preserve-scroll-link"
             style="text-decoration: none; min-width: 32px; justify-content: center;"
           >{{ p }}</a>
         {% endfor %}
+
+        {% if pager.total_pages > 5 %}
+          {% set q_next = {param_name: pager.page + 1} %}
+          {% for k, v in other_params.items() %}{% set _ = q_next.update({k: v}) %}{% endfor %}
+          <a
+            href="{{ request.url.path }}?{{ q_next | urlencode }}"
+            class="btn btn-sm btn-outline preserve-scroll-link"
+            style="text-decoration: none; min-width: 32px; justify-content: center; {% if pager.page >= pager.total_pages %}pointer-events: none; opacity: 0.45;{% endif %}"
+            aria-label="Next Page"
+          >&rsaquo;</a>
+        {% endif %}
+      </div>
+
+      {# MOBILE BUTTONS (max 3 + arrows if > 3) #}
+      <div class="pager-mobile" style="display: none; gap: 0.35rem; align-items: center;">
+        {% if pager.total_pages > 3 %}
+          {% set q_prev = {param_name: pager.page - 1} %}
+          {% for k, v in other_params.items() %}{% set _ = q_prev.update({k: v}) %}{% endfor %}
+          <a
+            href="{{ request.url.path }}?{{ q_prev | urlencode }}"
+            class="btn btn-sm btn-outline preserve-scroll-link"
+            style="text-decoration: none; min-width: 32px; justify-content: center; {% if pager.page <= 1 %}pointer-events: none; opacity: 0.45;{% endif %}"
+            aria-label="Previous Page"
+          >&lsaquo;</a>
+        {% endif %}
+
+        {% for p in range(m_start, m_end + 1) %}
+          {% set q = {param_name: p} %}
+          {% for k, v in other_params.items() %}{% set _ = q.update({k: v}) %}{% endfor %}
+          <a
+            href="{{ request.url.path }}?{{ q | urlencode }}"
+            class="btn btn-sm {% if p == pager.page %}btn-primary{% else %}btn-outline{% endif %} preserve-scroll-link"
+            style="text-decoration: none; min-width: 32px; justify-content: center;"
+          >{{ p }}</a>
+        {% endfor %}
+
+        {% if pager.total_pages > 3 %}
+          {% set q_next = {param_name: pager.page + 1} %}
+          {% for k, v in other_params.items() %}{% set _ = q_next.update({k: v}) %}{% endfor %}
+          <a
+            href="{{ request.url.path }}?{{ q_next | urlencode }}"
+            class="btn btn-sm btn-outline preserve-scroll-link"
+            style="text-decoration: none; min-width: 32px; justify-content: center; {% if pager.page >= pager.total_pages %}pointer-events: none; opacity: 0.45;{% endif %}"
+            aria-label="Next Page"
+          >&rsaquo;</a>
+        {% endif %}
       </div>
     </div>
   {% endif %}

@@ -11,3 +11,6 @@ email-validator
 alembic
 pytest
 httpx
+pdfplumber
+openpyxl
+python-docx

@@ -437,6 +437,29 @@ document.addEventListener("DOMContentLoaded", () => {
     return headerBtn;
   }
 
+  function formatScheduleDisplayHtml(item) {
+    const rawPurpose = item.purpose || "";
+    const bracketMatch = rawPurpose.match(/\[([^\]]+)\]/);
+    const semesterText = (item.semester_label || (bracketMatch ? bracketMatch[1] : "")).trim();
+    const cleanSection = rawPurpose.replace(/\s*\[.*?\]\s*/g, "").trim();
+    const subjText = formatSubjectCode(item.subject_code || "");
+
+    const detailParts = [];
+    if (subjText) detailParts.push(subjText);
+    if (cleanSection && cleanSection.toUpperCase() !== subjText.toUpperCase()) {
+      detailParts.push(cleanSection);
+    }
+    if (item.instructor_name) {
+      detailParts.push(item.instructor_name);
+    }
+
+    const semHtml = semesterText
+      ? `<div style="font-size:0.72rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:#7f1d1d;line-height:1.25;">${semesterText}</div>`
+      : "";
+    const lineHtml = `<div style="font-size:0.9rem;font-weight:700;color:#991b1b;margin-top:${semesterText ? "2px" : "0"};">${detailParts.join(" | ")}</div>`;
+    return `${semHtml}${lineHtml}`;
+  }
+
   function renderInstructorRooms(rooms, targetDateStr) {
     if (!roomAccordionContainer) return;
     roomAccordionContainer.innerHTML = "";
@@ -485,13 +508,10 @@ document.addEventListener("DOMContentLoaded", () => {
           row.className = "hourly-slot-row booked";
           row.style.cssText =
             "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #fecaca;border-left:4px solid var(--maroon,#7b1113);border-radius:8px;background:#fef2f2;";
-          const statusPrefix = slot.is_evsu_official ? "Official EVSU Class" : "Scheduled";
           row.innerHTML = `
             <div style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;">
               <span style="color:#111827;font-weight:700;min-width:165px;">${slot.label}</span>
-              <span style="color:#b91c1c;font-weight:600;font-size:0.92rem;">
-                ${statusPrefix}: ${formatSubjectCode(slot.subject_code || "")} (${slot.instructor_name || "Instructor"})
-              </span>
+              <div>${formatScheduleDisplayHtml(slot)}</div>
             </div>
           `;
         } else if (passed) {
@@ -625,9 +645,7 @@ document.addEventListener("DOMContentLoaded", () => {
           leftGroup.style.cssText = "display:flex;align-items:center;gap:1rem;flex-wrap:wrap;flex:1;min-width:0;";
           leftGroup.innerHTML = `
             <span style="color:#111827;font-weight:700;min-width:155px;">${s.time_label || `${s.start_time} – ${s.end_time}`}</span>
-            <span style="color:#991b1b;font-weight:600;font-size:0.92rem;">
-              ${formatSubjectCode(s.subject_code)} &mdash; ${s.purpose} (${s.instructor_name})
-            </span>
+            <div style="min-width:0;">${formatScheduleDisplayHtml(s)}</div>
           `;
           row.appendChild(leftGroup);
 

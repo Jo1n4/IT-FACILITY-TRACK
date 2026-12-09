@@ -49,7 +49,7 @@ def format_slot_range_12h(start_t: time, end_t: time) -> str:
 
 
 def is_slot_in_past(target_date: date, slot_start: time, now_manila: datetime | None = None) -> bool:
-    """Returns True if the date or hourly start time has already passed."""
+    """Returns True if the date or slot start time has already passed."""
     now = now_manila or get_manila_now()
     slot_start_dt = datetime.combine(target_date, slot_start)
     return slot_start_dt <= now
@@ -92,6 +92,9 @@ def ensure_schedule_columns(db: Session) -> None:
                 db.commit()
             if "semester_label" not in res_cols:
                 db.execute(text("ALTER TABLE reservations ADD COLUMN semester_label VARCHAR(64)"))
+                db.commit()
+            if "instructor_name" not in res_cols:
+                db.execute(text("ALTER TABLE reservations ADD COLUMN instructor_name VARCHAR(255)"))
                 db.commit()
     except Exception:
         db.rollback()
@@ -139,49 +142,49 @@ def _fetch_all_classrooms_raw(db: Session) -> list[dict]:
     ]
 
 
+def _get_imported_instructor_names(db: Session, target_date: date) -> dict[int, str]:
+    """Fetches imported instructor_name values directly from reservations for target_date."""
+    try:
+        rows = db.execute(
+            text(
+                "SELECT id, instructor_name FROM reservations "
+                "WHERE reservation_date LIKE :d_prefix "
+                "AND instructor_name IS NOT NULL AND TRIM(instructor_name) != ''"
+            ),
+            {"d_prefix": f"{target_date.isoformat()}%"},
+        ).fetchall()
+        return {int(r[0]): str(r[1]).strip() for r in rows}
+    except Exception:
+        return {}
+
+
+def _resolve_booking_instructor_name(res: Reservation, imported_names: dict[int, str]) -> str:
+    if res.id in imported_names:
+        return imported_names[res.id]
+    col_val = (getattr(res, "instructor_name", None) or "").strip()
+    if col_val:
+        return col_val
+    if res.instructor and res.instructor.full_name:
+        return res.instructor.full_name
+    return "EVSU Faculty"
+
+
 def seed_classrooms(db: Session) -> None:
-    """Seeds default classrooms if they do not exist yet."""
+    """Ensures schedule columns exist and deletes default placeholder rooms (Room 1..6) so only imported rooms remain."""
     ensure_schedule_columns(db)
     cols = _get_classroom_table_cols(db)
     name_col = _pick_column(cols, ["room_name", "room_code", "name"])
-    loc_col = _pick_column(cols, ["location", "building"])
 
     if not name_col:
         return
 
-    default_rooms = [
-        ("Room 1", 40, "Main Academic Building - 1st Floor"),
-        ("Room 2", 40, "Main Academic Building - 1st Floor"),
-        ("Room 3", 45, "Main Academic Building - 2nd Floor"),
-        ("Room 4", 45, "Main Academic Building - 2nd Floor"),
-        ("Room 5", 35, "IT & Engineering Wing - Lab 1"),
-        ("Room 6", 35, "IT & Engineering Wing - Lab 2"),
-    ]
-
-    for label, capacity, location in default_rooms:
-        existing = db.execute(
-            text(f"SELECT id FROM classrooms WHERE {name_col} = :val LIMIT 1"),
-            {"val": label},
-        ).fetchone()
-        if not existing:
-            insert_cols = [name_col]
-            params: dict[str, object] = {"name_val": label}
-            placeholders = [":name_val"]
-
-            if "capacity" in cols:
-                insert_cols.append("capacity")
-                placeholders.append(":cap_val")
-                params["cap_val"] = capacity
-
-            if loc_col:
-                insert_cols.append(loc_col)
-                placeholders.append(":loc_val")
-                params["loc_val"] = location
-
-            db.execute(
-                text(f"INSERT INTO classrooms ({', '.join(insert_cols)}) VALUES ({', '.join(placeholders)})"),
-                params,
-            )
+    default_labels = {"ROOM 1", "ROOM 2", "ROOM 3", "ROOM 4", "ROOM 5", "ROOM 6"}
+    rows = db.execute(text(f"SELECT id, {name_col} FROM classrooms")).fetchall()
+    for r in rows:
+        r_id, r_label = r[0], (r[1] or "").strip().upper()
+        if r_label in default_labels:
+            db.execute(text("DELETE FROM reservations WHERE classroom_id = :cid"), {"cid": r_id})
+            db.execute(text("DELETE FROM classrooms WHERE id = :cid"), {"cid": r_id})
     db.commit()
 
 
@@ -212,6 +215,7 @@ def get_all_rooms_daily_schedule(db: Session, target_date: date) -> list[dict]:
     """Returns all rooms' approved schedules (both EVSU official and instructor-booked) for a given date."""
     ensure_schedule_columns(db)
     rooms = _fetch_all_classrooms_raw(db)
+    imported_names = _get_imported_instructor_names(db, target_date)
     approved = (
         db.query(Reservation)
         .filter(
@@ -243,7 +247,7 @@ def get_all_rooms_daily_schedule(db: Session, target_date: date) -> list[dict]:
                         "time_label": format_slot_range_12h(r.start_time, r.end_time),
                         "subject_code": normalize_subject_code(r.subject_code),
                         "purpose": r.purpose,
-                        "instructor_name": r.instructor.full_name if r.instructor else "Instructor",
+                        "instructor_name": _resolve_booking_instructor_name(r, imported_names),
                         "is_evsu_official": bool(getattr(r, "is_evsu_official", False)),
                         "semester_label": getattr(r, "semester_label", None) or "",
                     }
@@ -254,27 +258,37 @@ def get_all_rooms_daily_schedule(db: Session, target_date: date) -> list[dict]:
     return result
 
 
+def _time_to_mins(t_val: time) -> int:
+    return t_val.hour * 60 + t_val.minute
+
+
+def _mins_to_time(total_mins: int) -> time:
+    clamped = max(0, min(23 * 60 + 59, total_mins))
+    return time(clamped // 60, clamped % 60)
+
+
 def get_all_rooms_hourly_availability(
     db: Session,
     target_date: date,
     current_user_id: int | None = None,
 ) -> list[dict]:
     """
-    Returns hourly slots (7:00 AM - 9:00 PM) for every room:
-    - Official EVSU semester schedules and approved bookings lock the slot for everyone.
-    - Current instructor's own pending request locks the slot for that instructor only.
-    - Other instructors' pending requests leave the slot open for competing requests.
+    Returns the full timeline (7:00 AM - 9:00 PM) for every room matching the exact
+    class blocks from the imported schedule while exposing all blank/vacant time gaps
+    (including 30-min and 45-min gaps) as reservable open slots for instructors.
     """
     ensure_schedule_columns(db)
     now_manila = get_manila_now()
     rooms = _fetch_all_classrooms_raw(db)
+    imported_names = _get_imported_instructor_names(db, target_date)
+
     active_reservations = (
         db.query(Reservation)
         .filter(
             Reservation.reservation_date == target_date,
             Reservation.status.in_([RequestStatus.APPROVED, RequestStatus.PENDING]),
         )
-        .order_by(Reservation.start_time.asc())
+        .order_by(Reservation.start_time.asc(), Reservation.end_time.asc())
         .all()
     )
 
@@ -282,70 +296,137 @@ def get_all_rooms_hourly_availability(
     for item in active_reservations:
         by_room.setdefault(item.classroom_id, []).append(item)
 
+    day_start_mins = 7 * 60   # 7:00 AM (420)
+    day_end_mins = 21 * 60    # 9:00 PM (1260)
+
+    def _emit_vacant_gap(
+        gap_s_mins: int,
+        gap_e_mins: int,
+        other_pendings: list[Reservation],
+        slots_out: list[dict],
+    ) -> int:
+        if gap_e_mins <= gap_s_mins:
+            return 0
+
+        def _count_competing(s_m: int, e_m: int) -> int:
+            cnt = 0
+            for p in other_pendings:
+                if _time_to_mins(p.start_time) < e_m and _time_to_mins(p.end_time) > s_m:
+                    cnt += 1
+            return cnt
+
+        def _append_gap_segment(seg_s: int, seg_e: int, passed_flag: bool) -> None:
+            if seg_e <= seg_s:
+                return
+            st = _mins_to_time(seg_s)
+            et = _mins_to_time(seg_e)
+            slots_out.append(
+                {
+                    "start_time": st.strftime("%H:%M"),
+                    "end_time": et.strftime("%H:%M"),
+                    "label": format_slot_range_12h(st, et),
+                    "is_available": True,
+                    "is_passed": passed_flag,
+                    "is_evsu_official": False,
+                    "booking_status": None,
+                    "pending_count": _count_competing(seg_s, seg_e),
+                    "subject_code": None,
+                    "purpose": None,
+                    "instructor_name": None,
+                    "semester_label": "",
+                }
+            )
+
+        if target_date < now_manila.date():
+            _append_gap_segment(gap_s_mins, gap_e_mins, True)
+            return 0
+
+        if target_date > now_manila.date():
+            _append_gap_segment(gap_s_mins, gap_e_mins, False)
+            return 1
+
+        # Today: split at the next 15-minute boundary if current time falls inside the vacant gap
+        now_mins = now_manila.hour * 60 + now_manila.minute
+        next_quarter_mins = ((now_mins // 15) + 1) * 15
+
+        if next_quarter_mins <= gap_s_mins:
+            _append_gap_segment(gap_s_mins, gap_e_mins, False)
+            return 1
+        if next_quarter_mins >= gap_e_mins:
+            _append_gap_segment(gap_s_mins, gap_e_mins, True)
+            return 0
+
+        _append_gap_segment(gap_s_mins, next_quarter_mins, True)
+        _append_gap_segment(next_quarter_mins, gap_e_mins, False)
+        return 1
+
     result = []
     for room in rooms:
         room_bookings = by_room.get(room["id"], [])
-        slots = []
-        open_count = 0
+        locked_bookings: list[Reservation] = []
+        other_pending_bookings: list[Reservation] = []
 
-        for hour in range(7, 21):
-            s_time = time(hour, 0)
-            e_time = time(hour + 1, 0)
+        for b in room_bookings:
+            if b.status == RequestStatus.APPROVED:
+                locked_bookings.append(b)
+            elif b.status == RequestStatus.PENDING:
+                if current_user_id is not None and b.instructor_id == current_user_id:
+                    locked_bookings.append(b)
+                else:
+                    other_pending_bookings.append(b)
 
-            approved_match = None
-            own_pending_match = None
-            other_pending_count = 0
+        locked_bookings.sort(key=lambda x: (_time_to_mins(x.start_time), _time_to_mins(x.end_time)))
 
-            for b in room_bookings:
-                if b.start_time < e_time and b.end_time > s_time:
-                    if b.status == RequestStatus.APPROVED:
-                        approved_match = b
-                    elif b.status == RequestStatus.PENDING:
-                        if current_user_id is not None and b.instructor_id == current_user_id:
-                            own_pending_match = b
-                        else:
-                            other_pending_count += 1
+        slots: list[dict] = []
+        open_slots_count = 0
+        cursor_mins = day_start_mins
 
-            passed = is_slot_in_past(target_date, s_time, now_manila)
-            locked_booking = approved_match or own_pending_match
-            is_avail = locked_booking is None
+        for b in locked_bookings:
+            b_s = max(day_start_mins, _time_to_mins(b.start_time))
+            b_e = min(day_end_mins, _time_to_mins(b.end_time))
+            if b_e <= b_s:
+                continue
 
-            if is_avail and not passed:
-                open_count += 1
+            if b_s > cursor_mins:
+                open_slots_count += _emit_vacant_gap(cursor_mins, b_s, other_pending_bookings, slots)
 
-            booking_status = None
-            if approved_match:
-                booking_status = "evsu_official" if getattr(approved_match, "is_evsu_official", False) else "approved"
-            elif own_pending_match:
-                booking_status = "own_pending"
-
-            label = format_slot_range_12h(s_time, e_time)
+            is_evsu = bool(getattr(b, "is_evsu_official", False))
+            booking_status = (
+                "evsu_official"
+                if (b.status == RequestStatus.APPROVED and is_evsu)
+                else ("approved" if b.status == RequestStatus.APPROVED else "own_pending")
+            )
+            st = _mins_to_time(b_s)
+            et = _mins_to_time(b_e)
             slots.append(
                 {
-                    "start_time": s_time.strftime("%H:%M"),
-                    "end_time": e_time.strftime("%H:%M"),
-                    "label": label,
-                    "is_available": is_avail,
-                    "is_passed": passed,
-                    "is_evsu_official": bool(getattr(approved_match, "is_evsu_official", False)) if approved_match else False,
+                    "id": b.id,
+                    "start_time": st.strftime("%H:%M"),
+                    "end_time": et.strftime("%H:%M"),
+                    "label": format_slot_range_12h(st, et),
+                    "is_available": False,
+                    "is_passed": is_slot_in_past(target_date, st, now_manila),
+                    "is_evsu_official": is_evsu,
                     "booking_status": booking_status,
-                    "pending_count": other_pending_count,
-                    "subject_code": normalize_subject_code(locked_booking.subject_code) if locked_booking else None,
-                    "purpose": locked_booking.purpose if locked_booking else None,
-                    "instructor_name": (
-                        locked_booking.instructor.full_name
-                        if (locked_booking and locked_booking.instructor)
-                        else None
-                    ),
+                    "pending_count": 0,
+                    "subject_code": normalize_subject_code(b.subject_code),
+                    "purpose": b.purpose,
+                    "instructor_name": _resolve_booking_instructor_name(b, imported_names),
+                    "semester_label": getattr(b, "semester_label", None) or "",
                 }
             )
+            cursor_mins = max(cursor_mins, b_e)
+
+        if cursor_mins < day_end_mins:
+            open_slots_count += _emit_vacant_gap(cursor_mins, day_end_mins, other_pending_bookings, slots)
 
         result.append(
             {
                 "id": room["id"],
                 "room_name": room["room_name"],
                 "capacity": room["capacity"],
-                "open_hours_count": open_count,
+                "open_hours_count": open_slots_count,
+                "open_slots_count": open_slots_count,
                 "slots": slots,
             }
         )

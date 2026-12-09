@@ -7,7 +7,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, Upload
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -147,11 +147,35 @@ def api_get_schedules_by_date(
         .all()
     )
 
+    imported_names_by_id: dict[int, str] = {}
+    try:
+        name_rows = db.execute(
+            text(
+                "SELECT id, instructor_name FROM reservations "
+                "WHERE reservation_date = :d AND instructor_name IS NOT NULL AND TRIM(instructor_name) != ''"
+            ),
+            {"d": target_date.isoformat()},
+        ).fetchall()
+        imported_names_by_id = {int(r[0]): str(r[1]).strip() for r in name_rows}
+    except Exception:
+        imported_names_by_id = {}
+
+    def _apply_imported_instructor(sched_dict: dict, res_id: int | None) -> None:
+        if not res_id or res_id not in imported_names_by_id:
+            return
+        prof_label = imported_names_by_id[res_id]
+        for key in ("instructor_name", "instructor", "prof_name", "professor"):
+            if key in sched_dict:
+                sched_dict[key] = prof_label
+        sched_dict.setdefault("instructor_name", prof_label)
+        sched_dict.setdefault("instructor", prof_label)
+
     for room in rooms_data:
         room_id = room.get("id")
         room_name = (room.get("room_name") or "").strip().lower()
         for sched in room.get("schedules", []):
             if sched.get("id"):
+                _apply_imported_instructor(sched, sched.get("id"))
                 continue
             sched_subj = (sched.get("subject_code") or "").strip().upper()
             raw_start = (sched.get("start_time") or "").strip()
@@ -178,6 +202,7 @@ def api_get_schedules_by_date(
                 if room_matches and res_subj == sched_subj and (not norm_start or res_start == norm_start):
                     sched["id"] = res.id
                     sched["is_evsu_official"] = bool(getattr(res, "is_evsu_official", False))
+                    _apply_imported_instructor(sched, res.id)
                     break
 
     return JSONResponse(
@@ -188,6 +213,19 @@ def api_get_schedules_by_date(
             "rooms": rooms_data,
         }
     )
+
+
+def _parse_db_time_token(raw_val) -> Optional[datetime.time]:
+    s = str(raw_val or "").strip()
+    if not s or ":" not in s:
+        return None
+    parts = s.split(":")
+    if not (parts[0].isdigit() and parts[1][:2].isdigit()):
+        return None
+    try:
+        return datetime.strptime(f"{int(parts[0]):02d}:{int(parts[1][:2]):02d}", "%H:%M").time()
+    except ValueError:
+        return None
 
 
 @router.get("/api/instructor/schedules/hourly")
@@ -202,6 +240,91 @@ def api_get_instructor_hourly_schedules(
         target_date,
         current_user_id=current_user.id,
     )
+
+    imported_rows = []
+    try:
+        rows = db.execute(
+            text(
+                "SELECT id, classroom_id, start_time, end_time, subject_code, instructor_name "
+                "FROM reservations "
+                "WHERE reservation_date LIKE :d_prefix AND status = 'APPROVED' "
+                "AND instructor_name IS NOT NULL AND TRIM(instructor_name) != ''"
+            ),
+            {"d_prefix": f"{target_date.isoformat()}%"},
+        ).fetchall()
+        for r in rows:
+            imported_rows.append(
+                {
+                    "id": int(r[0]),
+                    "classroom_id": int(r[1]) if r[1] is not None else None,
+                    "start_time": _parse_db_time_token(r[2]),
+                    "end_time": _parse_db_time_token(r[3]),
+                    "subject_code": str(r[4] or "").strip().upper(),
+                    "instructor_name": str(r[5]).strip(),
+                }
+            )
+    except Exception:
+        imported_rows = []
+
+    imported_by_id = {item["id"]: item["instructor_name"] for item in imported_rows}
+
+    def _extract_slot_time(slot_obj: dict):
+        if isinstance(slot_obj.get("hour"), int):
+            return datetime.strptime(f"{slot_obj['hour']:02d}:00", "%H:%M").time()
+        for k in ("start_time", "time", "time_range", "slot_label", "label"):
+            val = str(slot_obj.get(k) or "").strip()
+            if not val:
+                continue
+            first_part = val.split("–")[0].split("-")[0].strip()
+            for fmt in ("%H:%M", "%I:%M %p", "%I:%M%p"):
+                try:
+                    return datetime.strptime(first_part.upper(), fmt).time()
+                except ValueError:
+                    continue
+        return None
+
+    def _replace_prof_label(slot_obj: dict, prof_name: str) -> None:
+        for k in ("instructor_name", "instructor", "prof_name", "professor", "booked_by"):
+            if k in slot_obj:
+                slot_obj[k] = prof_name
+        slot_obj.setdefault("instructor_name", prof_name)
+        for k, v in list(slot_obj.items()):
+            if isinstance(v, str) and "IT Department Head (Master Admin)" in v:
+                slot_obj[k] = v.replace("IT Department Head (Master Admin)", prof_name)
+
+    if imported_rows:
+        for room in rooms_data:
+            r_id = room.get("id")
+            slot_lists = [v for v in room.values() if isinstance(v, list)]
+            for s_list in slot_lists:
+                for slot in s_list:
+                    if not isinstance(slot, dict):
+                        continue
+                    res_id = slot.get("reservation_id") or slot.get("id")
+                    if res_id in imported_by_id:
+                        _replace_prof_label(slot, imported_by_id[res_id])
+                        continue
+
+                    slot_t = _extract_slot_time(slot)
+                    slot_subj = str(slot.get("subject_code") or "").strip().upper()
+                    slot_blob = " ".join(str(v) for v in slot.values() if isinstance(v, str)).upper()
+
+                    for imp in imported_rows:
+                        if r_id is not None and imp["classroom_id"] is not None and r_id != imp["classroom_id"]:
+                            continue
+                        subj_match = (slot_subj and slot_subj == imp["subject_code"]) or (
+                            imp["subject_code"] and imp["subject_code"] in slot_blob
+                        )
+                        time_match = (
+                            slot_t is not None
+                            and imp["start_time"] is not None
+                            and imp["end_time"] is not None
+                            and imp["start_time"] <= slot_t < imp["end_time"]
+                        )
+                        if subj_match and (time_match or slot_t is None):
+                            _replace_prof_label(slot, imp["instructor_name"])
+                            break
+
     return JSONResponse(
         content={
             "date": target_date.isoformat(),
@@ -393,8 +516,8 @@ def api_post_admin_chat(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    text = (payload.get("message") or "").strip()
-    if not text:
+    text_msg = (payload.get("message") or "").strip()
+    if not text_msg:
         return JSONResponse(status_code=400, content={"detail": "Message cannot be empty."})
 
     if current_user and current_user.role == UserRole.MASTER_ADMIN:
@@ -406,7 +529,7 @@ def api_post_admin_chat(
             sender_name=current_user.full_name or "Master Admin",
             sender_role="master_admin",
             user_id=current_user.id,
-            message=text,
+            message=text_msg,
         )
     elif current_user:
         msg = SupportMessage(
@@ -414,7 +537,7 @@ def api_post_admin_chat(
             sender_name=current_user.full_name or "Professor",
             sender_role="instructor",
             user_id=current_user.id,
-            message=text,
+            message=text_msg,
         )
     else:
         raw_token = (payload.get("thread_token") or "").strip()
@@ -432,13 +555,14 @@ def api_post_admin_chat(
             sender_name=guest_name,
             sender_role="guest",
             user_id=None,
-            message=text,
+            message=text_msg,
         )
 
     db.add(msg)
     db.commit()
     db.refresh(msg)
     return JSONResponse(content={"ok": True, "thread_token": msg.thread_token})
+
 
 @router.get("/api/help/unread-status")
 def api_help_unread_status(
@@ -475,6 +599,7 @@ def api_help_unread_status(
             "incoming_count": len(incoming_rows),
         }
     )
+
 
 @router.get("/about", response_class=HTMLResponse)
 def about_page(request: Request, current_user: Optional[User] = Depends(get_current_user_optional)):

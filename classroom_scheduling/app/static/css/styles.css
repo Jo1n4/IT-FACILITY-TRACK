@@ -1291,3 +1291,197 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--maroon); bo
   margin-bottom: 0;
   font-size: 0.88rem;
 }
+
+/* =========================================================
+   DESKTOP + MOBILE RESPONSIVE SYSTEM RULES (IT FACILITY TRACK)
+   Desktop (769px+) keeps default styles; Mobile adapts below
+   ========================================================= */
+
+/* Ensure tables can scroll horizontally if needed on smaller viewports */
+.table-responsive,
+.table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  /* 1. Page Containers & Cards */
+  .container {
+    width: 100%;
+    max-width: 100%;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .card,
+  .calendar-card.card {
+    padding: 1rem 0.75rem;
+    border-radius: 10px;
+  }
+
+  /* 2. Top Navbar & Brand Title */
+  .navbar {
+    padding: 0.65rem 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .navbar .brand {
+    gap: 0.55rem;
+    max-width: calc(100% - 48px);
+  }
+
+  .navbar .brand img {
+    width: 38px;
+    height: 38px;
+  }
+
+  .navbar .brand-title {
+    font-size: 0.98rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .navbar .brand-sub {
+    font-size: 0.72rem;
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Mobile Dropdown Menu Links */
+  .navbar nav,
+  .nav-links,
+  .navbar-menu {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+    padding-top: 0.65rem;
+  }
+
+  .navbar nav a,
+  .nav-links a {
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    justify-content: flex-start;
+  }
+
+  /* 3. Calendar Toolbar & 7-Column Grid */
+  .calendar-toolbar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 0.75rem !important;
+  }
+
+  .calendar-toolbar > div:last-child {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .calendar-toolbar button,
+  .calendar-toolbar .btn {
+    flex: 1;
+    justify-content: center;
+    padding: 0.45rem 0.5rem;
+    font-size: 0.82rem;
+  }
+
+  .calendar-weekdays,
+  .calendar-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    gap: 2px !important;
+    width: 100%;
+  }
+
+  .calendar-weekdays > div {
+    font-size: 0.72rem;
+    padding: 0.35rem 0;
+    text-align: center;
+  }
+
+  .calendar-day {
+    min-width: 0 !important;
+    min-height: 54px;
+    padding: 4px 2px !important;
+    overflow: hidden;
+  }
+
+  .calendar-day .badge,
+  .calendar-day span,
+  .calendar-day div {
+    font-size: 0.56rem !important;
+    padding: 2px 3px !important;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 4. Forms & Multi-Column Grids (Login, Request Account, Schedules, Import) */
+  .form-row,
+  .form-grid,
+  .grid-2,
+  .grid-3,
+  .stats-grid {
+    grid-template-columns: 1fr !important;
+    flex-direction: column !important;
+    gap: 0.75rem !important;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px !important; /* Prevents iOS Safari auto-zoom on tap */
+    max-width: 100%;
+  }
+
+  /* 5. Admin & Instructor Data Tables (Swipe Horizontally Instead of Breaking Page) */
+  .card table,
+  main table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
+  }
+
+  table th,
+  table td {
+    padding: 0.55rem 0.65rem;
+    font-size: 0.82rem;
+  }
+
+  /* 6. Popups & Schedule Modals */
+  .modal-content,
+  .modal-dialog,
+  .modal-card {
+    width: 94% !important;
+    max-width: 94% !important;
+    margin: 1rem auto !important;
+    padding: 1rem !important;
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+}
+
+/* Responsive Pagination Switch (5 on Desktop, 3 on Mobile) */
+.pager-mobile {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .pager-desktop {
+    display: none !important;
+  }
+
+  .pager-mobile {
+    display: flex !important;
+  }
+}
