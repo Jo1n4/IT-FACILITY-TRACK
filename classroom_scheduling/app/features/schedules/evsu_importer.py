@@ -171,9 +171,9 @@ _SECTION_RE = re.compile(
 def _classify_cell_role(raw_text: str) -> str:
     """
     Classifies a timetable line inside a colored box as 'subject', 'section', or 'instructor'.
-    - Subject Code: IT 133, IT 253, IT 313, CCNA 313, NET 01, GEN EL 003
-    - Section: 1-A, 2 - D, 3 - A, 3 - B, 3 - C
-    - Instructor: J. Condes, S. Arcenal, E. Bertulfo, F. Aseo
+- Subject Code: IT 133, IT 253, IT 313, CCNA 313, NET 01, GEN EL 003
+- Section: 1-A, 2 - D, 3 - A, 3 - B, 3 - C
+- Instructor: J. Condes, S. Arcenal, E. Bertulfo, F. Aseo
     """
     txt = re.sub(r"\s+", " ", (raw_text or "").strip())
     if not txt:
@@ -567,9 +567,9 @@ def _extract_box_text_lines(words: list[dict], box: dict) -> list[str]:
 def _consolidate_column_colored_boxes(boxes: list[dict], words: list[dict]) -> list[dict]:
     """
     Within a single weekday column:
-    1. Merges stacked sub-cells of the same colored box (when the lower sub-cell has no
+1. Merges stacked sub-cells of the same colored box (when the lower sub-cell has no
        Subject Code of its own, e.g., Section or Instructor row).
-    2. Eliminates duplicate inner text-shading boxes that overlap with the outer colored
+2. Eliminates duplicate inner text-shading boxes that overlap with the outer colored
        cell box, keeping only the true outer colored schedule box.
     """
     if not boxes:
@@ -1352,8 +1352,9 @@ def _resolve_or_create_classroom(
 
 def _cleanup_obsolete_classrooms(db: Session, active_room_ids: set[int]) -> int:
     """
-    Deletes all classrooms (including default Room 1..6) that are not in the
-    uploaded Rooms Utilization file so the calendar strictly matches the file.
+    Removes only empty placeholder rooms (0 reservations) that are not in the
+    uploaded file. Never deletes classrooms that hold past semester schedules
+    or instructor reservations.
     """
     if not active_room_ids:
         return 0
@@ -1364,9 +1365,13 @@ def _cleanup_obsolete_classrooms(db: Session, active_room_ids: set[int]) -> int:
     for r in all_rooms:
         r_id = r[0]
         if r_id not in active_room_ids:
-            db.execute(text("DELETE FROM reservations WHERE classroom_id = :cid"), {"cid": r_id})
-            db.execute(text("DELETE FROM classrooms WHERE id = :cid"), {"cid": r_id})
-            removed_count += 1
+            has_reservations = db.execute(
+                text("SELECT 1 FROM reservations WHERE classroom_id = :cid LIMIT 1"),
+                {"cid": r_id},
+            ).fetchone()
+            if not has_reservations:
+                db.execute(text("DELETE FROM classrooms WHERE id = :cid"), {"cid": r_id})
+                removed_count += 1
 
     return removed_count
 
@@ -1383,7 +1388,7 @@ def import_evsu_semester_schedules(
     """
     Parses an EVSU schedule file and inserts locked (non-voidable) APPROVED schedules
     across every matching weekday from start_date through end_date (defaults to 18 weeks),
-    without auto-creating Instructor user accounts.
+    preserving previous semester batches and existing instructor reservations.
     """
     if end_date is None:
         end_date = start_date + timedelta(weeks=18)
@@ -1396,7 +1401,8 @@ def import_evsu_semester_schedules(
 
     entries = parse_evsu_schedule_entries(filename, raw_bytes)
 
-    # Clear prior official EVSU rows and remove any previously auto-created dummy instructor accounts
+    # Only replace official EVSU rows for the exact same Semester + School Year batch.
+    # Never delete other semesters or instructor-scheduled reservations (is_evsu_official == False).
     db.query(Reservation).filter(
         Reservation.is_evsu_official.is_(True),
         Reservation.semester_label == semester_label,
