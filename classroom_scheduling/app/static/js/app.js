@@ -150,26 +150,87 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
+  function timeStrToMins(hhmm) {
+    const [h, m] = (hhmm || "00:00").split(":").map(Number);
+    return (h || 0) * 60 + (m || 0);
+  }
+
+  function minsToTimeStr(totalMins) {
+    const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMins));
+    const h = Math.floor(clamped / 60);
+    const m = clamped % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  function formatTimeLabel12h(hhmm) {
+    const totalMins = timeStrToMins(hhmm);
+    const h24 = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    const period = h24 >= 12 ? "PM" : "AM";
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${h12}:${String(mins).padStart(2, "0")} ${period}`;
+  }
+
   function isTimeSlotPassed(targetDateStr, startTimeStr) {
     const now = getEffectiveNow();
     if (targetDateStr < now.date) return true;
     if (targetDateStr > now.date) return false;
 
-    const [slotHour, slotMinute] = startTimeStr.split(":").map(Number);
-    const slotTotalMins = slotHour * 60 + (slotMinute || 0);
+    const slotTotalMins = timeStrToMins(startTimeStr);
     const nowTotalMins = now.hour * 60 + now.minute;
     return slotTotalMins <= nowTotalMins;
-  }
-
-  function formatHourLabel(hour24) {
-    const period = hour24 >= 12 ? "PM" : "AM";
-    const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-    return `${h12}:00 ${period}`;
   }
 
   // 6. Interactive Monthly Calendar & Room Availability Modal
   const calendarGrid = document.getElementById("calendarGrid");
   if (!calendarGrid) return;
+
+  function ensureUniformCalendarGridStyles() {
+    if (document.getElementById("uniformCalendarGridStyles")) return;
+    const style = document.createElement("style");
+    style.id = "uniformCalendarGridStyles";
+    style.textContent = `
+      #calendarGrid {
+        display: grid !important;
+        grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+        gap: 0 !important;
+        border-top: 1px solid #d1d5db !important;
+        border-left: 1px solid #d1d5db !important;
+        border-right: none !important;
+        border-bottom: none !important;
+        background: #ffffff !important;
+      }
+      #calendarGrid .calendar-day,
+      #calendarGrid .calendar-day.empty {
+        box-sizing: border-box !important;
+        width: 100% !important;
+        min-height: 84px !important;
+        margin: 0 !important;
+        border-top: none !important;
+        border-left: none !important;
+        border-right: 1px solid #d1d5db !important;
+        border-bottom: 1px solid #d1d5db !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        outline: none !important;
+      }
+      #calendarGrid .calendar-day.empty {
+        background: #f9fafb !important;
+        cursor: default !important;
+      }
+      #calendarGrid .calendar-day:not(.empty) {
+        background: #ffffff !important;
+        transition: background-color 0.15s ease;
+      }
+      #calendarGrid .calendar-day:not(.empty):hover {
+        background: #fef2f2 !important;
+      }
+      #calendarGrid .calendar-day.today:not(.empty) {
+        background: #fff8f8 !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
   const mode = calendarGrid.dataset.mode || "public";
   const canReserve = calendarGrid.dataset.canReserve !== "false";
@@ -227,6 +288,7 @@ document.addEventListener("DOMContentLoaded", () => {
   ];
 
   function renderCalendar() {
+    ensureUniformCalendarGridStyles();
     const effectiveTodayStr = getEffectiveNow().date;
     if (monthLabel) {
       monthLabel.textContent = `${MONTH_NAMES[currentMonth - 1]} ${currentYear}`;
@@ -240,6 +302,7 @@ document.addEventListener("DOMContentLoaded", () => {
     for (let i = 0; i < firstWeekday; i++) {
       const emptyCell = document.createElement("div");
       emptyCell.className = "calendar-day empty";
+      emptyCell.setAttribute("aria-hidden", "true");
       calendarGrid.appendChild(emptyCell);
     }
 
@@ -277,6 +340,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
       cell.addEventListener("click", () => openDateModal(isoDate));
       calendarGrid.appendChild(cell);
+    }
+
+    const totalRenderedSoFar = firstWeekday + daysInMonth;
+    const trailingEmpty = (7 - (totalRenderedSoFar % 7)) % 7;
+    for (let i = 0; i < trailingEmpty; i++) {
+      const emptyCell = document.createElement("div");
+      emptyCell.className = "calendar-day empty";
+      emptyCell.setAttribute("aria-hidden", "true");
+      calendarGrid.appendChild(emptyCell);
     }
   }
 
@@ -349,26 +421,42 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function populateEndTimesForRoom(room, targetDateStr, selectedStartStr) {
     if (!bookEndTime) return;
-    const startHour = parseInt(selectedStartStr.split(":")[0], 10);
+    const startMins = timeStrToMins(selectedStartStr);
     bookEndTime.innerHTML = "";
 
-    for (let h = startHour; h < 21; h++) {
-      const slot = room.slots.find((s) => parseInt(s.start_time.split(":")[0], 10) === h);
-      const passed = !slot || slot.is_passed || isTimeSlotPassed(targetDateStr, slot.start_time);
-      if (!slot || !slot.is_available || passed) break;
+    const containingSlot = room.slots.find((s) => {
+      const passed = s.is_passed || isTimeSlotPassed(targetDateStr, s.start_time);
+      if (!s.is_available || passed) return false;
+      const sM = timeStrToMins(s.start_time);
+      const eM = timeStrToMins(s.end_time);
+      return sM <= startMins && startMins < eM;
+    });
 
-      const endHour = h + 1;
-      const endVal = `${String(endHour).padStart(2, "0")}:00`;
-      const opt = document.createElement("option");
-      opt.value = endVal;
-      opt.textContent = formatHourLabel(endHour);
-      bookEndTime.appendChild(opt);
+    if (!containingSlot) return;
+
+    const gapEndMins = timeStrToMins(containingSlot.end_time);
+    const candidateEnds = [];
+    for (let m = startMins + 15; m < gapEndMins; m += 15) {
+      candidateEnds.push(m);
+    }
+    if (gapEndMins > startMins) {
+      candidateEnds.push(gapEndMins);
     }
 
+    candidateEnds.forEach((endM, idx) => {
+      const endVal = minsToTimeStr(endM);
+      const opt = document.createElement("option");
+      opt.value = endVal;
+      opt.textContent = formatTimeLabel12h(endVal);
+      if (idx === candidateEnds.length - 1) {
+        opt.selected = true;
+      }
+      bookEndTime.appendChild(opt);
+    });
+
     if (bookingDrawerTitle) {
-      const endVal = bookEndTime.value || `${String(startHour + 1).padStart(2, "0")}:00`;
-      const endHour = parseInt(endVal.split(":")[0], 10);
-      bookingDrawerTitle.innerHTML = `<iconify-icon icon="mdi:bookmark-plus"></iconify-icon> Request ${room.room_name} (${formatHourLabel(startHour)} – ${formatHourLabel(endHour)})`;
+      const endVal = bookEndTime.value || minsToTimeStr(gapEndMins);
+      bookingDrawerTitle.innerHTML = `<iconify-icon icon="mdi:bookmark-plus"></iconify-icon> Request ${room.room_name} (${formatTimeLabel12h(selectedStartStr)} – ${formatTimeLabel12h(endVal)})`;
     }
   }
 
@@ -386,16 +474,26 @@ document.addEventListener("DOMContentLoaded", () => {
 
     room.slots.forEach((slot) => {
       const passed = slot.is_passed || isTimeSlotPassed(targetDateStr, slot.start_time);
-      if (slot.is_available && !passed) {
+      if (!slot.is_available || passed) return;
+
+      const sM = timeStrToMins(slot.start_time);
+      const eM = timeStrToMins(slot.end_time);
+      const startCandidates = [sM];
+      const nextStep = Math.ceil((sM + 1) / 15) * 15;
+      for (let m = nextStep; m <= eM - 15; m += 15) {
+        startCandidates.push(m);
+      }
+
+      startCandidates.forEach((mVal) => {
+        const valStr = minsToTimeStr(mVal);
         const opt = document.createElement("option");
-        opt.value = slot.start_time;
-        const h = parseInt(slot.start_time.split(":")[0], 10);
-        opt.textContent = formatHourLabel(h);
-        if (slot.start_time === clickedStartTimeStr) {
+        opt.value = valStr;
+        opt.textContent = formatTimeLabel12h(valStr);
+        if (valStr === clickedStartTimeStr) {
           opt.selected = true;
         }
         bookStartTime.appendChild(opt);
-      }
+      });
     });
 
     populateEndTimesForRoom(room, targetDateStr, clickedStartTimeStr);
@@ -405,10 +503,8 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     if (bookEndTime) {
       bookEndTime.onchange = () => {
-        const sH = parseInt(bookStartTime.value.split(":")[0], 10);
-        const eH = parseInt(bookEndTime.value.split(":")[0], 10);
         if (bookingDrawerTitle) {
-          bookingDrawerTitle.innerHTML = `<iconify-icon icon="mdi:bookmark-plus"></iconify-icon> Request ${room.room_name} (${formatHourLabel(sH)} – ${formatHourLabel(eH)})`;
+          bookingDrawerTitle.innerHTML = `<iconify-icon icon="mdi:bookmark-plus"></iconify-icon> Request ${room.room_name} (${formatTimeLabel12h(bookStartTime.value)} – ${formatTimeLabel12h(bookEndTime.value)})`;
         }
       };
     }
@@ -460,15 +556,29 @@ document.addEventListener("DOMContentLoaded", () => {
     return `${semHtml}${lineHtml}`;
   }
 
+  function createOfficialEvsuBadge() {
+    const evsuBadge = document.createElement("span");
+    evsuBadge.style.cssText =
+      "flex-shrink:0;white-space:nowrap;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:0.35rem 0.75rem;border-radius:6px;font-weight:700;font-size:0.8rem;display:inline-flex;align-items:center;gap:0.3rem;";
+    evsuBadge.title = "Official EVSU system-generated semester schedule (non-voidable)";
+    evsuBadge.innerHTML = `<iconify-icon icon="mdi:shield-lock-outline"></iconify-icon> Official EVSU`;
+    return evsuBadge;
+  }
+
   function renderInstructorRooms(rooms, targetDateStr) {
     if (!roomAccordionContainer) return;
     roomAccordionContainer.innerHTML = "";
 
     rooms.forEach((room) => {
       const isOpen = false;
-      const validOpenCount = room.slots.filter(
+      const openSlots = room.slots.filter(
         (s) => s.is_available && !(s.is_passed || isTimeSlotPassed(targetDateStr, s.start_time))
-      ).length;
+      );
+      const isFullDayOpen =
+        room.slots.length === 1 &&
+        openSlots.length === 1 &&
+        openSlots[0].start_time === "07:00" &&
+        openSlots[0].end_time === "21:00";
 
       const item = document.createElement("div");
       item.className = "room-accordion-item" + (isOpen ? " open" : "");
@@ -477,9 +587,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const pillStyle =
         "background:rgba(255,255,255,0.18);color:#ffffff;padding:0.24rem 0.75rem;border-radius:999px;font-size:0.78rem;font-weight:700;";
+      const headerBadgeText = isFullDayOpen
+        ? "Open All Day"
+        : openSlots.length > 0
+          ? `${openSlots.length} Open Slot${openSlots.length > 1 ? "s" : ""}`
+          : "0 Open Slots";
       const headerBtn = createRoomAccordionHeader(
         room.room_name,
-        `${validOpenCount}/14 Hrs Open`,
+        headerBadgeText,
         pillStyle,
         isOpen
       );
@@ -497,9 +612,9 @@ document.addEventListener("DOMContentLoaded", () => {
           row.style.cssText =
             "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:8px;background:#fffbeb;";
           row.innerHTML = `
-            <div style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;">
-              <span style="color:#111827;font-weight:700;min-width:165px;">${slot.label}</span>
-              <span style="color:#b45309;font-weight:600;font-size:0.92rem;">
+            <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;">
+              <span style="color:#111827;font-weight:700;">${slot.label}</span>
+              <span style="color:#b45309;font-weight:600;font-size:0.9rem;">
                 Your Pending Request: ${formatSubjectCode(slot.subject_code || "")}
               </span>
             </div>
@@ -508,37 +623,47 @@ document.addEventListener("DOMContentLoaded", () => {
           row.className = "hourly-slot-row booked";
           row.style.cssText =
             "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #fecaca;border-left:4px solid var(--maroon,#7b1113);border-radius:8px;background:#fef2f2;";
-          row.innerHTML = `
-            <div style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;">
-              <span style="color:#111827;font-weight:700;min-width:165px;">${slot.label}</span>
-              <div>${formatScheduleDisplayHtml(slot)}</div>
-            </div>
+
+          const leftCol = document.createElement("div");
+          leftCol.style.cssText = "display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;";
+          leftCol.innerHTML = `
+            <span style="color:#111827;font-weight:700;">${slot.label}</span>
+            <div style="min-width:0;">${formatScheduleDisplayHtml(slot)}</div>
           `;
+          row.appendChild(leftCol);
+
+          if (slot.is_evsu_official) {
+            row.appendChild(createOfficialEvsuBadge());
+          }
         } else if (passed) {
           row.className = "hourly-slot-row passed";
           row.style.cssText =
             "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;opacity:0.75;";
           row.innerHTML = `
-            <div style="display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;">
-              <span style="color:#6b7280;font-weight:700;min-width:165px;">${slot.label}</span>
-              <span style="color:#9ca3af;font-size:0.9rem;">Time Passed</span>
+            <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;">
+              <span style="color:#6b7280;font-weight:700;">${slot.label}</span>
+              <span style="color:#9ca3af;font-size:0.88rem;">Time Passed</span>
             </div>
           `;
         } else {
           row.className = "hourly-slot-row available";
           row.style.cssText =
-            "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #e5e7eb;border-radius:8px;background:#ffffff;";
+            "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #d1fae5;border-left:4px solid #15803d;border-radius:8px;background:#ffffff;";
 
+          const isWholeDaySlot = slot.start_time === "07:00" && slot.end_time === "21:00";
+          const baseStatusText = isWholeDaySlot
+            ? "Open All Day · No classes scheduled"
+            : "Vacant · Available to Request";
           const competingNote =
             slot.pending_count && slot.pending_count > 0
-              ? `No schedule (Available · ${slot.pending_count} competing request${slot.pending_count > 1 ? "s" : ""})`
-              : "No schedule (Available)";
+              ? `${baseStatusText} (${slot.pending_count} competing request${slot.pending_count > 1 ? "s" : ""})`
+              : baseStatusText;
 
           const leftGroup = document.createElement("div");
-          leftGroup.style.cssText = "display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap;";
+          leftGroup.style.cssText = "display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;";
           leftGroup.innerHTML = `
-            <span style="color:#111827;font-weight:700;min-width:165px;">${slot.label}</span>
-            <span style="color:#6b7280;font-size:0.92rem;">${competingNote}</span>
+            <span style="color:#111827;font-weight:700;">${slot.label}</span>
+            <span style="color:#15803d;font-weight:600;font-size:0.88rem;">${competingNote}</span>
           `;
 
           const reqBtn = document.createElement("button");
@@ -642,22 +767,16 @@ document.addEventListener("DOMContentLoaded", () => {
             "display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.72rem 1rem;border:1px solid #fecaca;border-left:4px solid var(--maroon,#7b1113);border-radius:8px;background:#fef2f2;";
 
           const leftGroup = document.createElement("div");
-          leftGroup.style.cssText = "display:flex;align-items:center;gap:1rem;flex-wrap:wrap;flex:1;min-width:0;";
+          leftGroup.style.cssText = "display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;";
           leftGroup.innerHTML = `
-            <span style="color:#111827;font-weight:700;min-width:155px;">${s.time_label || `${s.start_time} – ${s.end_time}`}</span>
+            <span style="color:#111827;font-weight:700;">${s.time_label || `${s.start_time} – ${s.end_time}`}</span>
             <div style="min-width:0;">${formatScheduleDisplayHtml(s)}</div>
           `;
           row.appendChild(leftGroup);
 
           const reservationId = s.id ?? s.reservation_id;
-          // Official EVSU semester schedules cannot be voided; show badge instead
           if (s.is_evsu_official) {
-            const evsuBadge = document.createElement("span");
-            evsuBadge.style.cssText =
-              "flex-shrink:0;white-space:nowrap;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:0.35rem 0.75rem;border-radius:6px;font-weight:700;font-size:0.8rem;display:inline-flex;align-items:center;gap:0.3rem;";
-            evsuBadge.title = "Official EVSU system-generated semester schedule (non-voidable)";
-            evsuBadge.innerHTML = `<iconify-icon icon="mdi:shield-lock-outline"></iconify-icon> Official EVSU`;
-            row.appendChild(evsuBadge);
+            row.appendChild(createOfficialEvsuBadge());
           } else if (isAdmin && reservationId) {
             const voidBtn = document.createElement("button");
             voidBtn.type = "button";
