@@ -149,6 +149,18 @@ def _minutes_to_time(total_mins: int) -> time:
     return time(total_mins // 60, total_mins % 60)
 
 
+def _normalize_evsu_class_mins(s_mins: int, e_mins: int) -> tuple[int, int]:
+    """
+    Ensures afternoon classes never start inside the 12:01 PM - 12:59 PM lunch window
+    due to PDF/DOCX cell-border rounding; snaps 12:01 PM..12:59 PM starts to 1:00 PM (780).
+    """
+    if 12 * 60 < s_mins < 13 * 60:
+        s_mins = 13 * 60
+    if e_mins <= s_mins:
+        e_mins = s_mins + 60
+    return s_mins, e_mins
+
+
 def _clean_utilization_room_name(raw_line: str) -> str:
     """Preserves the exact room title from the Dept. Head Rooms Utilization file."""
     cleaned = re.split(r"\bbuilding\s*:", raw_line or "", maxsplit=1, flags=re.IGNORECASE)[0]
@@ -333,8 +345,7 @@ def _group_column_blocks_into_entries(
             idx += 1
             subj_code, section_label, prof_name = _parse_lines_into_class_tuple(collected_lines)
 
-        if e_mins <= s_mins:
-            e_mins = s_mins + 60
+        s_mins, e_mins = _normalize_evsu_class_mins(s_mins, e_mins)
 
         final_prof = prof_name or "EVSU Faculty"
         subject_label = section_label if section_label else subj_code
@@ -825,8 +836,7 @@ def _parse_rooms_utilization_pdf_visual(page, page_idx: int) -> list[dict]:
 
             s_mins = _y_to_snapped_minutes(box["top"])
             e_mins = _y_to_snapped_minutes(box["bottom"])
-            if e_mins <= s_mins:
-                e_mins = s_mins + 60
+            s_mins, e_mins = _normalize_evsu_class_mins(s_mins, e_mins)
 
             entries.append(
                 {
@@ -1165,13 +1175,17 @@ def parse_evsu_schedule_entries(filename: str, raw_bytes: bytes) -> list[dict]:
         if not weekdays or not time_pair or not room_label:
             continue
 
+        start_t, end_t = time_pair
+        if time(12, 0) < start_t < time(13, 0):
+            start_t = time(13, 0)
+
         entries.append(
             {
                 "subject_code": subj_code,
                 "subject_name": clean_desc,
                 "weekdays": weekdays,
-                "start_time": time_pair[0],
-                "end_time": time_pair[1],
+                "start_time": start_t,
+                "end_time": end_t,
                 "room_name": room_label,
                 "building": "EVSU Campus",
                 "prof_name": prof_name,

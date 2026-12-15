@@ -56,7 +56,7 @@ def is_slot_in_past(target_date: date, slot_start: time, now_manila: datetime | 
 
 
 def ensure_schedule_columns(db: Session) -> None:
-    """Safely adds newer columns to existing SQLite tables if not yet present."""
+    """Safely adds newer columns to existing SQLite tables and normalizes 1:00 PM afternoon class starts."""
     try:
         inspector = inspect(db.bind)
         tables = set(inspector.get_table_names())
@@ -96,6 +96,18 @@ def ensure_schedule_columns(db: Session) -> None:
             if "instructor_name" not in res_cols:
                 db.execute(text("ALTER TABLE reservations ADD COLUMN instructor_name VARCHAR(255)"))
                 db.commit()
+
+            # Snap any previously imported official EVSU afternoon classes (e.g., 12:45 PM) to 1:00 PM
+            db.execute(
+                text(
+                    "UPDATE reservations "
+                    "SET start_time = '13:00:00' "
+                    "WHERE is_evsu_official = 1 "
+                    "AND start_time > '12:00:00' AND start_time < '13:00:00' "
+                    "AND end_time > '13:00:00'"
+                )
+            )
+            db.commit()
     except Exception:
         db.rollback()
 
@@ -275,7 +287,7 @@ def get_all_rooms_hourly_availability(
     """
     Returns the full timeline (7:00 AM - 9:00 PM) for every room matching the exact
     class blocks from the imported schedule while exposing all blank/vacant time gaps
-    (including 30-min and 45-min gaps) as reservable open slots for instructors.
+    (including a single unified 12:00 PM – 1:00 PM Lunch Time slot) as reservable open slots.
     """
     ensure_schedule_columns(db)
     now_manila = get_manila_now()
@@ -296,8 +308,10 @@ def get_all_rooms_hourly_availability(
     for item in active_reservations:
         by_room.setdefault(item.classroom_id, []).append(item)
 
-    day_start_mins = 7 * 60   # 7:00 AM (420)
-    day_end_mins = 21 * 60    # 9:00 PM (1260)
+    day_start_mins = 7 * 60     # 7:00 AM (420)
+    lunch_start_mins = 12 * 60  # 12:00 PM (720)
+    lunch_end_mins = 13 * 60    # 1:00 PM (780)
+    day_end_mins = 21 * 60      # 9:00 PM (1260)
 
     def _emit_vacant_gap(
         gap_s_mins: int,
@@ -315,19 +329,27 @@ def get_all_rooms_hourly_availability(
                     cnt += 1
             return cnt
 
-        def _append_gap_segment(seg_s: int, seg_e: int, passed_flag: bool) -> None:
+        def _append_gap_segment(
+            seg_s: int,
+            seg_e: int,
+            passed_flag: bool,
+            is_lunch_slot: bool = False,
+        ) -> None:
             if seg_e <= seg_s:
                 return
             st = _mins_to_time(seg_s)
             et = _mins_to_time(seg_e)
+            base_label = format_slot_range_12h(st, et)
+            slot_label = f"{base_label} · Lunch Time" if is_lunch_slot else base_label
             slots_out.append(
                 {
                     "start_time": st.strftime("%H:%M"),
                     "end_time": et.strftime("%H:%M"),
-                    "label": format_slot_range_12h(st, et),
+                    "label": slot_label,
                     "is_available": True,
                     "is_passed": passed_flag,
                     "is_evsu_official": False,
+                    "is_lunch": is_lunch_slot,
                     "booking_status": None,
                     "pending_count": _count_competing(seg_s, seg_e),
                     "subject_code": None,
@@ -337,28 +359,58 @@ def get_all_rooms_hourly_availability(
                 }
             )
 
-        if target_date < now_manila.date():
-            _append_gap_segment(gap_s_mins, gap_e_mins, True)
-            return 0
+        def _emit_regular_segment(seg_s: int, seg_e: int) -> int:
+            if seg_e <= seg_s:
+                return 0
+            if target_date < now_manila.date():
+                _append_gap_segment(seg_s, seg_e, True, is_lunch_slot=False)
+                return 0
+            if target_date > now_manila.date():
+                _append_gap_segment(seg_s, seg_e, False, is_lunch_slot=False)
+                return 1
 
-        if target_date > now_manila.date():
-            _append_gap_segment(gap_s_mins, gap_e_mins, False)
+            now_mins = now_manila.hour * 60 + now_manila.minute
+            next_quarter_mins = ((now_mins // 15) + 1) * 15
+
+            if next_quarter_mins <= seg_s:
+                _append_gap_segment(seg_s, seg_e, False, is_lunch_slot=False)
+                return 1
+            if next_quarter_mins >= seg_e:
+                _append_gap_segment(seg_s, seg_e, True, is_lunch_slot=False)
+                return 0
+
+            _append_gap_segment(seg_s, next_quarter_mins, True, is_lunch_slot=False)
+            _append_gap_segment(next_quarter_mins, seg_e, False, is_lunch_slot=False)
             return 1
 
-        # Today: split at the next 15-minute boundary if current time falls inside the vacant gap
-        now_mins = now_manila.hour * 60 + now_manila.minute
-        next_quarter_mins = ((now_mins // 15) + 1) * 15
+        def _emit_lunch_segment(seg_s: int, seg_e: int) -> int:
+            """Keeps Lunch Time (12:00 PM – 1:00 PM) as one single unsplit reservable slot."""
+            if seg_e <= seg_s:
+                return 0
+            if target_date < now_manila.date():
+                passed_flag = True
+            elif target_date > now_manila.date():
+                passed_flag = False
+            else:
+                now_mins = now_manila.hour * 60 + now_manila.minute
+                passed_flag = now_mins >= seg_e
 
-        if next_quarter_mins <= gap_s_mins:
-            _append_gap_segment(gap_s_mins, gap_e_mins, False)
-            return 1
-        if next_quarter_mins >= gap_e_mins:
-            _append_gap_segment(gap_s_mins, gap_e_mins, True)
-            return 0
+            _append_gap_segment(seg_s, seg_e, passed_flag, is_lunch_slot=True)
+            return 0 if passed_flag else 1
 
-        _append_gap_segment(gap_s_mins, next_quarter_mins, True)
-        _append_gap_segment(next_quarter_mins, gap_e_mins, False)
-        return 1
+        open_count = 0
+        if gap_e_mins <= lunch_start_mins or gap_s_mins >= lunch_end_mins:
+            open_count += _emit_regular_segment(gap_s_mins, gap_e_mins)
+        else:
+            if gap_s_mins < lunch_start_mins:
+                open_count += _emit_regular_segment(gap_s_mins, lunch_start_mins)
+            l_s = max(gap_s_mins, lunch_start_mins)
+            l_e = min(gap_e_mins, lunch_end_mins)
+            open_count += _emit_lunch_segment(l_s, l_e)
+            if gap_e_mins > lunch_end_mins:
+                open_count += _emit_regular_segment(lunch_end_mins, gap_e_mins)
+
+        return open_count
 
     result = []
     for room in rooms:
@@ -407,6 +459,7 @@ def get_all_rooms_hourly_availability(
                     "is_available": False,
                     "is_passed": is_slot_in_past(target_date, st, now_manila),
                     "is_evsu_official": is_evsu,
+                    "is_lunch": False,
                     "booking_status": booking_status,
                     "pending_count": 0,
                     "subject_code": normalize_subject_code(b.subject_code),
