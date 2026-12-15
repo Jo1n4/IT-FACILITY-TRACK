@@ -23,11 +23,17 @@
           name="employee_id"
           value="{{ form_data.employee_id if form_data else '' }}"
           required
-          minlength="2"
-          maxlength="50"
-          placeholder="e.g., INST-2026-001"
+          minlength="9"
+          maxlength="12"
+          pattern="^[A-Za-z](0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])\d{2}[A-Za-z]{2,4}$"
+          title="Format: [Surname Initial][MMDDYY of Employment][Name Initials] (e.g., E020722RBD or E020722RB if no middle initial)"
+          placeholder="e.g., E020722RBD"
+          style="text-transform: lowerscase;"
         />
-        <small id="empIdNotice" style="display: block; margin-top: 0.35rem; font-weight: 600;"></small>
+        <small style="display: block; margin-top: 0.35rem; color: #6b7280;">
+          
+        </small>
+        <small id="empIdNotice" style="display: block; margin-top: 0.25rem; font-weight: 600;"></small>
       </div>
 
       <div class="form-group">
@@ -63,7 +69,7 @@
         <label for="department">Department</label>
         {% set selected_dept = form_data.department if form_data and form_data.department else '' %}
         {% set departments = [
-          'Information Technology Departement',
+          'Information Technology Department',
           'Hospitality and Tourism Department',
           'Technology Department',
           'Teacher Education Department',
@@ -140,6 +146,8 @@
     const msg = document.getElementById("pwMatchMsg");
     const form = document.getElementById("requestAccountForm");
 
+    // Format: 1 Surname Initial + MM (01-12) + DD (01-31) + YY (2 digits) + 2 to 4 Name Initials
+    const EMP_ID_RE = /^[A-Z](0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])\d{2}[A-Z]{2,4}$/;
     const EVSU_EMAIL_RE = /^[a-z]+(?:-[a-z]+)*\.[a-z]+(?:-[a-z]+)*@evsu\.edu\.ph$/;
 
     let empBlocked = false;
@@ -164,6 +172,30 @@
       }
     }
 
+    function validateEmpIdClientFormat() {
+      if (!empIdInput) return true;
+      // Auto-uppercase input
+      empIdInput.value = empIdInput.value.toUpperCase();
+      const val = empIdInput.value.trim();
+
+      if (!val) {
+        empBlocked = false;
+        setNotice(empIdNotice, empIdInput, "empty", "");
+        return false;
+      }
+      if (!EMP_ID_RE.test(val)) {
+        empBlocked = true;
+        setNotice(
+          empIdNotice,
+          empIdInput,
+          "invalid",
+          "Invalid ID format. Use [Surname Initial][MMDDYY][Initials], e.g., E020722RBD (or E020722RB if no middle initial)."
+        );
+        return false;
+      }
+      return true;
+    }
+
     function validateEmailClientFormat() {
       if (!emailInput) return true;
       const val = emailInput.value.trim().toLowerCase();
@@ -186,35 +218,34 @@
     }
 
     async function runAvailabilityCheck() {
-      const empVal = empIdInput ? empIdInput.value.trim() : "";
+      const empVal = empIdInput ? empIdInput.value.trim().toUpperCase() : "";
       const emailVal = emailInput ? emailInput.value.trim().toLowerCase() : "";
 
+      const empFormatOk = validateEmpIdClientFormat();
       const emailFormatOk = validateEmailClientFormat();
+
+      const queryEmp = empFormatOk ? empVal : "";
       const queryEmail = emailFormatOk ? emailVal : "";
 
-      if (!empVal && !queryEmail) {
-        if (!empVal) {
-          empBlocked = false;
-          setNotice(empIdNotice, empIdInput, "empty", "");
-        }
+      if (!queryEmp && !queryEmail) {
         return;
       }
 
       try {
         const params = new URLSearchParams();
-        if (empVal) params.set("employee_id", empVal);
+        if (queryEmp) params.set("employee_id", queryEmp);
         if (queryEmail) params.set("email", queryEmail);
 
         const res = await fetch(`/api/auth/check-availability?${params.toString()}`);
         if (!res.ok) return;
         const data = await res.json();
 
-        if (empVal) {
-          empBlocked = data.employee_id_status === "taken" || data.employee_id_status === "pending";
+        if (queryEmp) {
+          empBlocked =
+            data.employee_id_status === "taken" ||
+            data.employee_id_status === "pending" ||
+            data.employee_id_status === "invalid";
           setNotice(empIdNotice, empIdInput, data.employee_id_status, data.employee_id_message);
-        } else {
-          empBlocked = false;
-          setNotice(empIdNotice, empIdInput, "empty", "");
         }
 
         if (queryEmail) {
@@ -233,7 +264,11 @@
     }
 
     if (empIdInput) {
-      empIdInput.addEventListener("input", scheduleAvailabilityCheck);
+      empIdInput.addEventListener("input", () => {
+        if (validateEmpIdClientFormat()) {
+          scheduleAvailabilityCheck();
+        }
+      });
       empIdInput.addEventListener("blur", runAvailabilityCheck);
     }
 
@@ -281,16 +316,16 @@
 
     if (form) {
       form.addEventListener("submit", async (e) => {
+        if (!validateEmpIdClientFormat() || empBlocked) {
+          e.preventDefault();
+          empIdInput.reportValidity();
+          empIdInput.focus();
+          return;
+        }
         if (!validateEmailClientFormat() || emailBlocked) {
           e.preventDefault();
           emailInput.reportValidity();
           emailInput.focus();
-          return;
-        }
-        if (empBlocked) {
-          e.preventDefault();
-          empIdInput.reportValidity();
-          empIdInput.focus();
           return;
         }
         if (!updatePasswordChecker()) {
