@@ -29,6 +29,7 @@ ALLOWED_IMAGE_MIME_TYPES = {"image/jpeg", "image/pjpeg", "image/jfif", "image/pn
 MAX_AVATAR_BYTES = 5 * 1024 * 1024  # 5 MB
 
 ALLOWED_DEPARTMENTS = {
+    "Information Technology Department",
     "Information Department",
     "HRM Department",
     "Technology Department",
