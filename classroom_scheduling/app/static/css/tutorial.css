@@ -1,0 +1,149 @@
+/* Interactive Guided Tutorial Overlay & Spotlight */
+.evsu-tour-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  z-index: 9990;
+  transition: opacity 0.2s ease;
+}
+
+.evsu-tour-highlight {
+  position: relative !important;
+  z-index: 9995 !important;
+  border-radius: 10px;
+  box-shadow: 0 0 0 4px #f4b400, 0 0 24px rgba(244, 180, 0, 0.75) !important;
+  background-color: rgba(255, 255, 255, 0.12);
+  transition: box-shadow 0.2s ease;
+}
+
+.evsu-tour-card {
+  position: fixed;
+  z-index: 9999;
+  width: min(360px, calc(100vw - 24px));
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #7b1113;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.28);
+  padding: 1.1rem 1.2rem;
+  font-family: inherit;
+  animation: evsuTourPop 0.2s ease-out;
+}
+
+@keyframes evsuTourPop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.evsu-tour-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
+.evsu-tour-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #7b1113;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+}
+
+.evsu-tour-close {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 0.15rem 0.35rem;
+  border-radius: 6px;
+}
+
+.evsu-tour-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.evsu-tour-title {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.evsu-tour-desc {
+  margin: 0 0 1rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.evsu-tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.evsu-tour-steps {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.evsu-tour-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.evsu-tour-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.evsu-tour-btn:active {
+  transform: scale(0.97);
+}
+
+.evsu-tour-btn-secondary {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.evsu-tour-btn-secondary:hover {
+  background: #e2e8f0;
+}
+
+.evsu-tour-btn-primary {
+  background: #7b1113;
+  color: #ffffff;
+}
+
+.evsu-tour-btn-primary:hover {
+  background: #991b1b;
+}

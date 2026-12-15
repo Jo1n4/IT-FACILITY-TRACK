@@ -64,11 +64,14 @@
       }
     }
   </style>
+  {% if user %}
+  <link rel="stylesheet" href="/static/css/tutorial.css?v=1" />
+  <script src="/static/js/tutorial.js?v=1" defer></script>
+  {% endif %}
 </head>
-<body>
+<body data-user-id="{{ user.id if user else '' }}" data-user-role="{{ user.role.value if user else '' }}">
   <header class="navbar">
     <a href="/" class="brand">
-      <!-- School Logo Placeholder: Replace this <svg> with <img src="/static/img/your-logo.png" width="46" height="46"> when ready -->
       <div class="logo-placeholder" title="IT Department Logo">
         <img src="/static/img/IT_DEPT.png" alt="IT Department Logo" width="46" height="46" style="object-fit: contain; border-radius: 50%;">
       </div>
@@ -162,6 +165,10 @@
                   <span>Help &amp; Messenger</span>
                 </span>
                 <span id="popupHelpBadge" class="popup-notif-pill" style="display:none;">New</span>
+              </a>
+              <a href="#guided-tutorial" role="menuitem" id="startTutorialBtn">
+                <iconify-icon icon="mdi:compass-outline" width="19"></iconify-icon>
+                <span>Guided Tutorial</span>
               </a>
               <a href="/about" role="menuitem">
                 <iconify-icon icon="mdi:information-outline" width="19"></iconify-icon>
@@ -265,7 +272,6 @@
 
             const rawSeen = localStorage.getItem(SEEN_KEY);
             if (rawSeen === null) {
-              // First visit baseline: show indicator only if there are messages, or track from current
               localStorage.setItem(SEEN_KEY, String(latestId));
               setChatNotification(false, 0);
               return;
