@@ -4,12 +4,57 @@
 {% block content %}
 <section class="page-header">
   <h1><iconify-icon icon="mdi:account-supervisor"></iconify-icon> Master Administrator — Account Manager</h1>
-  <p>Review instructor registration requests, search instructor accounts, and manage reservation access or account deletion.</p>
+  <p>Review instructor registration requests, search instructor accounts, and manage reservation access, password resets, or account deletion.</p>
 </section>
 
-{% if status_message %}
+{% if reset_temp_password %}
+  <div
+    id="tempPasswordBanner"
+    class="card"
+    style="margin-bottom:1.25rem; border:1.5px solid #93c5fd; border-left:5px solid #1d4ed8; background:#eff6ff; padding:1rem 1.25rem;"
+  >
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
+      <div style="flex:1; min-width:240px;">
+        <div style="font-weight:800; color:#1e3a8a; font-size:1rem; display:flex; align-items:center; gap:0.4rem;">
+          <iconify-icon icon="mdi:lock-reset" width="22"></iconify-icon>
+          <span>New Password Generated for {{ reset_instructor_name or 'Instructor' }}</span>
+        </div>
+        <p style="margin:0.35rem 0 0.7rem 0; color:#1e40af; font-size:0.9rem;">
+          The instructor's password has been automatically updated in the system. Copy and send this temporary password to the instructor:
+        </p>
+        <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+          <code
+            id="generatedTempPasswordText"
+            style="background:#ffffff; border:1px solid #bfdbfe; color:#0f172a; font-size:1.1rem; font-weight:800; padding:0.4rem 0.85rem; border-radius:8px; letter-spacing:0.05em; user-select:all;"
+          >{{ reset_temp_password }}</code>
+          <button
+            type="button"
+            id="copyTempPasswordBtn"
+            class="btn btn-primary btn-sm"
+            style="background:#1d4ed8; border-color:#1d4ed8;"
+          >
+            <iconify-icon icon="mdi:content-copy"></iconify-icon> Copy Password
+          </button>
+          <span id="copyTempPasswordStatus" style="font-size:0.85rem; font-weight:700; color:#15803d; display:none;">
+            Copied to clipboard!
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        id="dismissTempPasswordBtn"
+        class="btn btn-outline btn-sm"
+        aria-label="Dismiss password notice"
+        style="border-color:#93c5fd; color:#1e3a8a;"
+      >
+        <iconify-icon icon="mdi:close"></iconify-icon> Dismiss
+      </button>
+    </div>
+  </div>
+{% elif status_message %}
   <div class="alert alert-success" style="margin-bottom:1rem;">{{ status_message }}</div>
 {% endif %}
+
 {% if error_message %}
   <div class="alert alert-danger" style="margin-bottom:1rem;">{{ error_message }}</div>
 {% endif %}
@@ -258,6 +303,21 @@
               {% endif %}
             </td>
             <td class="action-cell" style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+              <form
+                method="post"
+                action="/admin/accounts/instructors/{{ inst.id }}/reset-password"
+                class="preserve-scroll-form"
+                style="display:inline;"
+                onsubmit="return confirm('Reset password for {{ inst.full_name }}? A new password will be generated and immediately replace their current password.');"
+              >
+                <input type="hidden" name="q" class="sync-search-q" value="{{ search_query or '' }}" />
+                <input type="hidden" name="page" value="{{ page or 1 }}" />
+                <input type="hidden" name="rpage" value="{{ rpage or 1 }}" />
+                <button type="submit" class="btn btn-outline btn-sm" style="color:#1d4ed8; border-color:#93c5fd;">
+                  <iconify-icon icon="mdi:lock-reset"></iconify-icon> Reset Password
+                </button>
+              </form>
+
               {% if inst.is_active %}
                 <form
                   method="post"
@@ -320,6 +380,53 @@
 
 <script>
   document.addEventListener("DOMContentLoaded", () => {
+    const tempBanner = document.getElementById("tempPasswordBanner");
+    const copyTempBtn = document.getElementById("copyTempPasswordBtn");
+    const tempPwTextEl = document.getElementById("generatedTempPasswordText");
+    const copyTempStatus = document.getElementById("copyTempPasswordStatus");
+    const dismissTempBtn = document.getElementById("dismissTempPasswordBtn");
+
+    if (tempBanner) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      sessionStorage.removeItem("admin_accounts_scroll_y");
+      if (window.history && window.history.replaceState) {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete("reset_name");
+        cleanUrl.searchParams.delete("reset_pw");
+        cleanUrl.searchParams.delete("msg");
+        window.history.replaceState({}, "", cleanUrl.toString());
+      }
+    }
+
+    if (copyTempBtn && tempPwTextEl) {
+      copyTempBtn.addEventListener("click", async () => {
+        const pwValue = (tempPwTextEl.textContent || "").trim();
+        if (!pwValue) return;
+        try {
+          await navigator.clipboard.writeText(pwValue);
+        } catch (_) {
+          const tmp = document.createElement("textarea");
+          tmp.value = pwValue;
+          document.body.appendChild(tmp);
+          tmp.select();
+          document.execCommand("copy");
+          tmp.remove();
+        }
+        if (copyTempStatus) {
+          copyTempStatus.style.display = "inline";
+          setTimeout(() => {
+            copyTempStatus.style.display = "none";
+          }, 2500);
+        }
+      });
+    }
+
+    if (dismissTempBtn && tempBanner) {
+      dismissTempBtn.addEventListener("click", () => {
+        tempBanner.remove();
+      });
+    }
+
     const SCROLL_KEY = "admin_accounts_scroll_y";
     const savedScroll = sessionStorage.getItem(SCROLL_KEY);
     if (savedScroll !== null) {

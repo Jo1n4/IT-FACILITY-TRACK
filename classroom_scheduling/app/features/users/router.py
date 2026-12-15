@@ -51,6 +51,8 @@ def _admin_accounts_redirect(
     error_msg: str | None = None,
     page: int = 1,
     rpage: int = 1,
+    reset_name: str | None = None,
+    reset_pw: str | None = None,
 ) -> str:
     params = []
     if page > 1:
@@ -63,6 +65,10 @@ def _admin_accounts_redirect(
         params.append(f"msg={quote_plus(status_msg)}")
     if error_msg:
         params.append(f"err={quote_plus(error_msg)}")
+    if reset_name:
+        params.append(f"reset_name={quote_plus(reset_name)}")
+    if reset_pw:
+        params.append(f"reset_pw={quote_plus(reset_pw)}")
     if not params:
         return "/admin/accounts"
     return "/admin/accounts?" + "&".join(params)
@@ -72,11 +78,10 @@ def _admin_accounts_redirect(
 def login_page(request: Request, current_user: User | None = Depends(get_current_user_optional)):
     if current_user:
         return RedirectResponse(url="/", status_code=302)
-    challenge = generate_bot_challenge()
     return templates.TemplateResponse(
         request=request,
         name="users/login.html",
-        context={"user": None, "challenge": challenge, "error": None},
+        context={"user": None, "error": None},
     )
 
 
@@ -86,19 +91,18 @@ def login_submit(
     email: str = Form(...),
     password: str = Form(...),
     website_url: str = Form(default=""),
-    challenge_answer: str = Form(...),
-    challenge_token: str = Form(...),
     db: Session = Depends(get_db),
 ):
     try:
-        verify_bot_submission(website_url, challenge_answer, challenge_token, min_seconds=1)
+        if website_url:
+            raise BotDetectedException("Bot submission detected.")
         creds = LoginSchema(email=email, password=password)
     except (BotDetectedException, ValidationError) as exc:
         msg = exc.detail if isinstance(exc, BotDetectedException) else _extract_validation_error(exc)
         return templates.TemplateResponse(
             request=request,
             name="users/login.html",
-            context={"user": None, "challenge": generate_bot_challenge(), "error": msg},
+            context={"user": None, "error": msg},
             status_code=400,
         )
 
@@ -109,7 +113,6 @@ def login_submit(
             name="users/login.html",
             context={
                 "user": None,
-                "challenge": generate_bot_challenge(),
                 "error": "Invalid credentials or account not yet approved.",
             },
             status_code=401,
@@ -496,6 +499,8 @@ def admin_accounts_page(
     q: str = "",
     msg: str | None = None,
     err: str | None = None,
+    reset_name: str | None = None,
+    reset_pw: str | None = None,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -547,6 +552,8 @@ def admin_accounts_page(
             "search_query": q,
             "status_message": msg,
             "error_message": err,
+            "reset_instructor_name": reset_name,
+            "reset_temp_password": reset_pw,
         },
     )
 
@@ -595,6 +602,28 @@ def admin_toggle_instructor_reservations(
         error_msg=None if ok else msg,
         page=max(1, page),
         rpage=max(1, rpage),
+    )
+    return RedirectResponse(url=target_url, status_code=303)
+
+
+@router.post("/admin/accounts/instructors/{user_id}/reset-password")
+def admin_reset_instructor_password(
+    user_id: int,
+    q: str = Form(default=""),
+    page: int = Form(default=1),
+    rpage: int = Form(default=1),
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ok, msg, instructor_name, temp_password = service.reset_instructor_password(db, user_id)
+    target_url = _admin_accounts_redirect(
+        search_query=q,
+        status_msg=msg if ok else None,
+        error_msg=None if ok else msg,
+        page=max(1, page),
+        rpage=max(1, rpage),
+        reset_name=instructor_name if ok else None,
+        reset_pw=temp_password if ok else None,
     )
     return RedirectResponse(url=target_url, status_code=303)
 

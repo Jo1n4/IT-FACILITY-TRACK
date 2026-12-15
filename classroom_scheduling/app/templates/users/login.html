@@ -27,15 +27,8 @@
         <input type="text" id="website_url" name="website_url" tabindex="-1" autocomplete="off" />
       </div>
 
-      <!-- Anti-Bot Security Verification -->
-      <div class="captcha-box">
-        <label for="challenge_answer"><iconify-icon icon="mdi:shield-check"></iconify-icon> Security Check: <strong>{{ challenge.question }}</strong></label>
-        <input type="text" id="challenge_answer" name="challenge_answer" placeholder="Enter answer" required />
-        <input type="hidden" name="challenge_token" value="{{ challenge.challenge_token }}" />
-      </div>
-
       <button type="submit" class="btn btn-primary">
-        <iconify-icon icon="mdi:login-variant"></iconify-icon> Sign In Securely
+        <iconify-icon icon="mdi:login-variant"></iconify-icon> Sign In
       </button>
     </form>
 

@@ -1,4 +1,6 @@
 from datetime import datetime
+import secrets
+import string
 from sqlalchemy import func, inspect, or_, text
 from sqlalchemy.orm import Session
 from app.core.security import hash_password, verify_password
@@ -30,6 +32,12 @@ def _get_user_password_hash(user: User) -> str:
 
 def _set_user_password_hash(user: User, pw_hash: str) -> None:
     setattr(user, _user_password_attr(), pw_hash)
+
+
+def _generate_temp_password() -> str:
+    digits = "".join(secrets.choice(string.digits) for _ in range(4))
+    letter = secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ")
+    return f"Evsu@{digits}{letter}"
 
 
 def ensure_schema_columns(db: Session) -> None:
@@ -160,6 +168,24 @@ def set_instructor_reservation_access(
     if allow_reservations:
         return True, f"Reservation access enabled for {target.full_name}."
     return True, f"Reservation requests disabled for {target.full_name}."
+
+
+def reset_instructor_password(
+    db: Session, user_id: int
+) -> tuple[bool, str, str | None, str | None]:
+    ensure_schema_columns(db)
+    target = db.query(User).filter(User.id == user_id, User.role == UserRole.INSTRUCTOR).first()
+    if not target:
+        return False, "Instructor account not found.", None, None
+    temp_password = _generate_temp_password()
+    _set_user_password_hash(target, hash_password(temp_password))
+    db.commit()
+    return (
+        True,
+        f"Password has been reset for {target.full_name}.",
+        target.full_name,
+        temp_password,
+    )
 
 
 def delete_instructor_account(db: Session, user_id: int) -> tuple[bool, str]:
