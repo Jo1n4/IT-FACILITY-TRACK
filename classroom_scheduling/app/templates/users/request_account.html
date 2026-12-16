@@ -28,11 +28,8 @@
           pattern="^[A-Za-z](0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])\d{2}[A-Za-z]{2,4}$"
           title="Format: [Surname Initial][MMDDYY of Employment][Name Initials] (e.g., E020722RBD or E020722RB if no middle initial)"
           placeholder="e.g., E020722RBD"
-          style="text-transform: lowerscase;"
+          style="text-transform: uppercase;"
         />
-        <small style="display: block; margin-top: 0.35rem; color: #6b7280;">
-          
-        </small>
         <small id="empIdNotice" style="display: block; margin-top: 0.25rem; font-weight: 600;"></small>
       </div>
 
@@ -108,25 +105,7 @@
         <small id="pwMatchMsg" style="display: block; margin-top: 0.35rem; font-weight: 600;"></small>
       </div>
 
-      {% if challenge and challenge.question %}
-        <div class="form-group">
-          <label for="challenge_answer">Verification Question: {{ challenge.question }}</label>
-          <input
-            type="text"
-            id="challenge_answer"
-            name="challenge_answer"
-            required
-            placeholder="Enter answer"
-          />
-        </div>
-      {% endif %}
-
       <input type="hidden" name="website_url" value="" />
-      <input
-        type="hidden"
-        name="challenge_token"
-        value="{{ challenge.token if challenge and challenge.token else (challenge_token or '') }}"
-      />
 
       <button type="submit" class="btn btn-primary btn-block" id="requestAccountSubmitBtn">
         <iconify-icon icon="mdi:send"></iconify-icon> Submit Account Request
@@ -174,7 +153,6 @@
 
     function validateEmpIdClientFormat() {
       if (!empIdInput) return true;
-      // Auto-uppercase input
       empIdInput.value = empIdInput.value.toUpperCase();
       const val = empIdInput.value.trim();
 

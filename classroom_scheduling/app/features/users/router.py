@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user_optional, require_admin, require_user
 from app.core.exceptions import BotDetectedException
-from app.core.security import create_access_token, generate_bot_challenge, verify_bot_submission
+from app.core.security import create_access_token
 from app.features.users import service
 from app.features.users.models import AccountRegistrationRequest, RequestStatus, User, UserRole
 from app.features.users.schemas import (
@@ -31,8 +31,10 @@ MAX_AVATAR_BYTES = 5 * 1024 * 1024  # 5 MB
 ALLOWED_DEPARTMENTS = {
     "Information Technology Department",
     "Information Department",
+    "Hospitality and Tourism Department",
     "HRM Department",
     "Technology Department",
+    "Teacher Education Department",
     "Education Department",
     "Engineering Department",
 }
@@ -158,7 +160,6 @@ def request_account_page(request: Request, current_user: User | None = Depends(g
         name="users/request_account.html",
         context={
             "user": None,
-            "challenge": generate_bot_challenge(),
             "form_data": {},
             "error": None,
             "success": None,
@@ -176,8 +177,6 @@ def request_account_submit(
     password: str = Form(...),
     confirm_password: str = Form(...),
     website_url: str = Form(default=""),
-    challenge_answer: str = Form(default=""),
-    challenge_token: str = Form(default=""),
     db: Session = Depends(get_db),
 ):
     preserved = {
@@ -190,9 +189,6 @@ def request_account_submit(
     try:
         if website_url:
             raise BotDetectedException("Bot submission detected.")
-
-        if challenge_token:
-            verify_bot_submission(website_url, challenge_answer, challenge_token, min_seconds=1)
 
         if department.strip() not in ALLOWED_DEPARTMENTS:
             raise ValueError("Please select a valid department from the dropdown.")
@@ -221,7 +217,6 @@ def request_account_submit(
             name="users/request_account.html",
             context={
                 "user": None,
-                "challenge": generate_bot_challenge(),
                 "form_data": preserved,
                 "error": msg,
                 "success": None,
@@ -236,7 +231,6 @@ def request_account_submit(
             name="users/request_account.html",
             context={
                 "user": None,
-                "challenge": generate_bot_challenge(),
                 "form_data": preserved,
                 "error": msg,
                 "success": None,
@@ -249,7 +243,6 @@ def request_account_submit(
         name="users/request_account.html",
         context={
             "user": None,
-            "challenge": generate_bot_challenge(),
             "form_data": {},
             "error": None,
             "success": msg,
