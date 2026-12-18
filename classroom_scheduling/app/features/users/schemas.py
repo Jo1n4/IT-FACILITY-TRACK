@@ -11,13 +11,16 @@ class LoginSchema(BaseModel):
 
 class AccountRequestSchema(BaseModel):
     employee_id: str = Field(..., min_length=2, max_length=50)
-    full_name: str = Field(..., min_length=2, max_length=120)
+    surname: str = Field(..., min_length=1, max_length=50)
+    first_name: str = Field(..., min_length=1, max_length=50)
+    middle_name: str = Field(default="", max_length=50)
+    full_name: str = Field(default="", max_length=120)
     email: str = Field(..., min_length=10, max_length=150)
-    department: str = Field(default="", max_length=100)
+    department: str = Field(..., min_length=1, max_length=100)
     password: str = Field(..., min_length=8, max_length=128)
     confirm_password: str = Field(..., min_length=8, max_length=128)
 
-    @field_validator("employee_id", "full_name", "department")
+    @field_validator("employee_id", "surname", "first_name", "middle_name", "department")
     @classmethod
     def strip_whitespace(cls, v: str) -> str:
         return v.strip()
@@ -33,7 +36,15 @@ class AccountRequestSchema(BaseModel):
         return clean
 
     @model_validator(mode="after")
-    def passwords_match(self) -> "AccountRequestSchema":
+    def build_full_name_and_check_passwords(self) -> "AccountRequestSchema":
+        clean_surname = self.surname.strip().title()
+        clean_first = self.first_name.strip().title()
+        clean_middle = self.middle_name.strip().title()
+        if clean_middle:
+            self.full_name = f"{clean_surname}, {clean_first} {clean_middle}"
+        else:
+            self.full_name = f"{clean_surname}, {clean_first}"
+
         if self.password != self.confirm_password:
             raise ValueError("Password and confirmation password do not match.")
         return self

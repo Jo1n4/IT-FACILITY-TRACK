@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
+import os
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user_optional, require_admin, require_instructor
@@ -24,6 +25,9 @@ templates.env.filters["manila_time_12h"] = service.format_manila_time_12h
 templates.env.filters["slot_range_12h"] = service.format_slot_range_12h
 
 MANILA_TZ = timezone(timedelta(hours=8))
+
+ALLOWED_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
+DOCS_UPLOAD_DIR = os.path.join("app", "static", "uploads", "documents")
 
 HELP_ACTIONS = [
     {
@@ -45,10 +49,25 @@ HELP_ACTIONS = [
     {
         "id": "account_request",
         "label": "Request Instructor Account",
-        "keywords": ["account", "register", "registration", "sign up", "approve", "approval", "login", "password"],
+        "keywords": ["account", "register", "registration", "sign up", "approve", "approval", "login"],
         "answer": "Open Request Account, submit your Instructor ID, full name, department, email, and password, then wait for Master Administrator approval before logging in.",
         "action_text": "Request Account",
         "action_url": "/auth/request-account",
+    },
+    {
+        "id": "forgot_password",
+        "label": "Forgot / Lost Password",
+        "keywords": [
+            "forgot", "lost", "reset", "password", "pass", "pw",
+            "recover", "cannot login", "can't login", "locked"
+        ],
+        "answer": (
+            "If you forgot or lost your password, please message the Master Administrator "
+            "via the Master Admin tab here in Help & Support Messenger or send an email so "
+            "they can reset your password for you."
+        ),
+        "action_text": "Open Help & Support",
+        "action_url": "/help",
     },
     {
         "id": "manage_requests",
@@ -381,7 +400,7 @@ def api_help_ai(payload: dict = Body(default={})):
             "matched": False,
             "id": "fallback",
             "label": "Guided Actions",
-            "answer": "I answer questions based on predetermined system actions: checking room schedules, requesting classrooms (7:00 AM – 9:00 PM), instructor account registration, or managing requests. Pick a quick action chip or switch to the Master Admin tab to message the admin directly.",
+            "answer": "I answer questions based on predetermined system actions: checking room schedules, requesting classrooms (7:00 AM – 9:00 PM), instructor account registration, forgot/lost password reset, or managing requests. Pick a quick action chip or switch to the Master Admin tab to message the admin directly.",
             "action_text": None,
             "action_url": None,
         }
@@ -707,14 +726,16 @@ def instructor_cancel_request(
 
 
 @router.post("/instructor/reserve", response_class=HTMLResponse)
-def submit_reservation(
+async def submit_reservation(
     request: Request,
     classroom_id: int = Form(...),
     reservation_date: str = Form(...),
     start_time: str = Form(...),
     end_time: str = Form(...),
-    subject_code: str = Form(...),
     purpose: str = Form(...),
+    subject_code: str = Form(default=""),
+    description: str = Form(default=""),
+    supporting_doc: Optional[UploadFile] = File(default=None),
     current_user: User = Depends(require_instructor),
     db: Session = Depends(get_db),
 ):
@@ -732,6 +753,19 @@ def submit_reservation(
             if parsed_start.hour < 7 or parsed_end.hour > 21 or (parsed_end.hour == 21 and parsed_end.minute > 0):
                 raise ValueError("Reservations must be scheduled between 7:00 AM and 9:00 PM.")
 
+            doc_url = None
+            if supporting_doc and supporting_doc.filename:
+                ext = os.path.splitext(supporting_doc.filename)[1].lower()
+                if ext not in ALLOWED_DOC_EXTENSIONS:
+                    raise ValueError("Invalid file type. Allowed: PDF, JPG, PNG, DOC, DOCX.")
+                os.makedirs(DOCS_UPLOAD_DIR, exist_ok=True)
+                unique_name = f"{uuid.uuid4().hex}{ext}"
+                file_path = os.path.join(DOCS_UPLOAD_DIR, unique_name)
+                contents = await supporting_doc.read()
+                with open(file_path, "wb") as f:
+                    f.write(contents)
+                doc_url = f"/static/uploads/documents/{unique_name}"
+
             payload = ReservationCreateSchema(
                 classroom_id=classroom_id,
                 reservation_date=parsed_date,
@@ -739,6 +773,8 @@ def submit_reservation(
                 end_time=parsed_end,
                 subject_code=subject_code,
                 purpose=purpose,
+                description=description,
+                supporting_doc=doc_url,
             )
             ok, msg = service.create_reservation_request(db, current_user.id, payload)
             if ok:

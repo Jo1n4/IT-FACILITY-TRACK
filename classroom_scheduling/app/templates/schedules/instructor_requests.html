@@ -1,16 +1,23 @@
 {% extends "base.html" %}
-{% block title %}My Reservation Requests | EVSU{% endblock %}
+{% block title %}My Requests | EVSU{% endblock %}
 
 {% macro render_pager(request, pager, param_name, other_params) %}
   {% if pager and pager.total_pages > 1 %}
+    {% set d_start = pager.page - 2 %}
+    {% if d_start < 1 %}{% set d_start = 1 %}{% endif %}
+    {% set d_end = d_start + 4 %}
+    {% if d_end > pager.total_pages %}
+      {% set d_end = pager.total_pages %}
+      {% set d_start = d_end - 4 %}
+      {% if d_start < 1 %}{% set d_start = 1 %}{% endif %}
+    {% endif %}
+
     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px solid #e5e7eb;">
       <span class="muted" style="font-size: 0.82rem;">Page {{ pager.page }} of {{ pager.total_pages }}</span>
-      <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-        {% for p in range(1, pager.total_pages + 1) %}
+      <div style="display: flex; gap: 0.35rem; align-items: center;">
+        {% for p in range(d_start, d_end + 1) %}
           {% set q = {param_name: p} %}
-          {% for k, v in other_params.items() %}
-            {% set _ = q.update({k: v}) %}
-          {% endfor %}
+          {% for k, v in other_params.items() %}{% set _ = q.update({k: v}) %}{% endfor %}
           <a
             href="{{ request.url.path }}?{{ q | urlencode }}"
             class="btn btn-sm {% if p == pager.page %}btn-primary{% else %}btn-outline{% endif %} preserve-scroll-link"
@@ -23,16 +30,12 @@
 {% endmacro %}
 
 {% block content %}
-<div class="page-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
-  <div>
-    <h1><iconify-icon icon="mdi:clipboard-check-outline"></iconify-icon> My Reservation Requests</h1>
-    <p>Track the approval status of all classroom schedule requests you have submitted.</p>
-  </div>
-  <a href="/instructor/schedules" class="btn btn-primary" style="text-decoration: none;">
-    <iconify-icon icon="mdi:calendar-plus"></iconify-icon> New Reservation Request
-  </a>
+<div class="page-header">
+  <h1><iconify-icon icon="mdi:clipboard-list-outline"></iconify-icon> My Reservation Requests</h1>
+  <p>Track the status of your classroom reservation requests, view attached documents, or cancel pending requests.</p>
 </div>
 
+<!-- Pending Requests -->
 <div class="card" style="margin-bottom: 1.5rem;">
   <h2><iconify-icon icon="mdi:clock-outline"></iconify-icon> Pending Requests ({{ pend_total }})</h2>
   {% if pending %}
@@ -43,6 +46,7 @@
           <th>Date</th>
           <th>Time</th>
           <th>Subject &amp; Purpose</th>
+          <th>Document</th>
           <th>Placed At</th>
           <th>Action</th>
         </tr>
@@ -57,8 +61,29 @@
             <td><strong>{{ room_label }}</strong></td>
             <td>{{ req.reservation_date }}</td>
             <td>{{ req.start_time | slot_range_12h(req.end_time) }}</td>
-            <td><strong>{{ req.subject_code }}</strong> &mdash; {{ req.purpose }}</td>
-            <td>{{ req.created_at | manila_dt_12h }}</td>
+            <td>
+              {% if req.subject_code %}
+                <strong>{{ req.subject_code }}</strong> &mdash; {{ req.purpose }}
+              {% else %}
+                <strong>{{ req.purpose }}</strong>
+              {% endif %}
+            </td>
+            <td>
+              {% if req.supporting_doc %}
+                <a
+                  href="{{ req.supporting_doc }}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-outline btn-sm"
+                  style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; white-space: nowrap;"
+                >
+                  <iconify-icon icon="mdi:file-document-outline"></iconify-icon> View Document
+                </a>
+              {% else %}
+                <span class="muted" style="font-size: 0.82rem;">None</span>
+              {% endif %}
+            </td>
+            <td>{{ req.created_at | manila_time_12h }}</td>
             <td>
               <form
                 method="post"
@@ -78,10 +103,11 @@
     </table>
     {{ render_pager(request, pend_pager, 'pend_page', {'app_page': app_pager.page, 'rej_page': rej_pager.page}) }}
   {% else %}
-    <p class="muted">No pending reservation requests.</p>
+    <p class="muted">You have no pending reservation requests.</p>
   {% endif %}
 </div>
 
+<!-- Approved & Rejected Tables -->
 <div style="display: flex; flex-direction: column; gap: 1.5rem;">
   <div class="card">
     <h2><iconify-icon icon="mdi:check-decagram"></iconify-icon> Approved Reservations ({{ app_total }})</h2>
@@ -92,9 +118,9 @@
             <th>Room</th>
             <th>Date</th>
             <th>Time</th>
-            <th>Subject &amp; Purpose</th>
+            <th>Subject / Purpose</th>
+            <th>Document</th>
             <th>Accepted At</th>
-            <th>Action</th>
           </tr>
         </thead>
         <tbody>
@@ -107,21 +133,23 @@
               <td><strong>{{ room_label }}</strong></td>
               <td>{{ req.reservation_date }}</td>
               <td>{{ req.start_time | slot_range_12h(req.end_time) }}</td>
-              <td><strong>{{ req.subject_code }}</strong> &mdash; {{ req.purpose }}</td>
-              <td>{{ req.decided_at | manila_dt_12h }}</td>
+              <td><strong>{{ req.subject_code if req.subject_code else req.purpose }}</strong></td>
               <td>
-                <form
-                  method="post"
-                  action="/instructor/requests/{{ req.id }}/cancel"
-                  class="preserve-scroll-form"
-                  style="display: inline;"
-                  onsubmit="return confirm('Forfeit this approved reservation? It will be marked as Forfeited by Instructor.');"
-                >
-                  <button type="submit" class="btn btn-outline btn-sm" style="color: #b91c1c; border-color: #fca5a5;">
-                    <iconify-icon icon="mdi:cancel"></iconify-icon> Forfeit Reservation
-                  </button>
-                </form>
+                {% if req.supporting_doc %}
+                  <a
+                    href="{{ req.supporting_doc }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm"
+                    style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; white-space: nowrap;"
+                  >
+                    <iconify-icon icon="mdi:file-document-outline"></iconify-icon> View Document
+                  </a>
+                {% else %}
+                  <span class="muted" style="font-size: 0.82rem;">None</span>
+                {% endif %}
               </td>
+              <td>{{ req.decided_at | manila_dt_12h }}</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -133,7 +161,7 @@
   </div>
 
   <div class="card">
-    <h2><iconify-icon icon="mdi:close-circle"></iconify-icon> Rejected / Forfeited / Voided ({{ rej_total }})</h2>
+    <h2><iconify-icon icon="mdi:close-circle"></iconify-icon> Rejected / Voided Reservations ({{ rej_total }})</h2>
     {% if rejected %}
       <table class="data-table" style="width: 100%; table-layout: auto;">
         <thead>
@@ -141,8 +169,9 @@
             <th>Room</th>
             <th>Date</th>
             <th>Time</th>
-            <th>Subject &amp; Purpose</th>
-            <th>Updated At</th>
+            <th>Subject / Purpose</th>
+            <th>Document</th>
+            <th>Rejected At</th>
             <th>Note</th>
           </tr>
         </thead>
@@ -162,18 +191,31 @@
               <td><strong>{{ room_label }}</strong></td>
               <td>{{ req.reservation_date }}</td>
               <td>{{ req.start_time | slot_range_12h(req.end_time) }}</td>
-              <td><strong>{{ req.subject_code }}</strong> &mdash; {{ req.purpose }}</td>
-              <td>{{ req.decided_at | manila_dt_12h }}</td>
+              <td><strong>{{ req.subject_code if req.subject_code else req.purpose }}</strong></td>
               <td>
-                <span class="badge badge-danger">{{ note_label }}</span>
+                {% if req.supporting_doc %}
+                  <a
+                    href="{{ req.supporting_doc }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm"
+                    style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; white-space: nowrap;"
+                  >
+                    <iconify-icon icon="mdi:file-document-outline"></iconify-icon> View Document
+                  </a>
+                {% else %}
+                  <span class="muted" style="font-size: 0.82rem;">None</span>
+                {% endif %}
               </td>
+              <td>{{ req.decided_at | manila_dt_12h }}</td>
+              <td><span class="badge badge-danger">{{ note_label }}</span></td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
       {{ render_pager(request, rej_pager, 'rej_page', {'pend_page': pend_pager.page, 'app_page': app_pager.page}) }}
     {% else %}
-      <p class="muted">No rejected, forfeited, or voided reservations.</p>
+      <p class="muted">No rejected reservations.</p>
     {% endif %}
   </div>
 </div>

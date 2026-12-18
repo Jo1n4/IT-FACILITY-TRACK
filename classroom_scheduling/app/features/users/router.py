@@ -171,9 +171,11 @@ def request_account_page(request: Request, current_user: User | None = Depends(g
 def request_account_submit(
     request: Request,
     employee_id: str = Form(...),
-    full_name: str = Form(...),
+    surname: str = Form(...),
+    first_name: str = Form(...),
+    middle_name: str = Form(default=""),
     email: str = Form(...),
-    department: str = Form(default=""),
+    department: str = Form(...),
     password: str = Form(...),
     confirm_password: str = Form(...),
     website_url: str = Form(default=""),
@@ -181,7 +183,9 @@ def request_account_submit(
 ):
     preserved = {
         "employee_id": employee_id,
-        "full_name": full_name,
+        "surname": surname,
+        "first_name": first_name,
+        "middle_name": middle_name,
         "email": email,
         "department": department,
     }
@@ -198,7 +202,9 @@ def request_account_submit(
 
         payload = AccountRequestSchema(
             employee_id=employee_id,
-            full_name=full_name,
+            surname=surname,
+            first_name=first_name,
+            middle_name=middle_name,
             email=email,
             department=department,
             password=password,

@@ -96,6 +96,9 @@ def ensure_schedule_columns(db: Session) -> None:
             if "instructor_name" not in res_cols:
                 db.execute(text("ALTER TABLE reservations ADD COLUMN instructor_name VARCHAR(255)"))
                 db.commit()
+            if "supporting_doc" not in res_cols:
+                db.execute(text("ALTER TABLE reservations ADD COLUMN supporting_doc VARCHAR(255)"))
+                db.commit()
 
             # Snap any previously imported official EVSU afternoon classes (e.g., 12:45 PM) to 1:00 PM
             db.execute(
@@ -565,12 +568,14 @@ def create_reservation_request(
         end_time=payload.end_time,
         subject_code=normalize_subject_code(payload.subject_code),
         purpose=payload.purpose,
+        supporting_doc=payload.supporting_doc,
         status=RequestStatus.PENDING,
         is_evsu_official=False,
     )
     db.add(new_res)
     db.commit()
-    return True, f"Reservation request for {new_res.subject_code} submitted and awaiting Master Admin approval."
+    label = new_res.subject_code or new_res.purpose
+    return True, f"Reservation request for {label} submitted and awaiting Master Admin approval."
 
 
 def cancel_reservation_request(db: Session, reservation_id: int, instructor_id: int) -> tuple[bool, str]:

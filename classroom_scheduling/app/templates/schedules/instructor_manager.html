@@ -102,7 +102,7 @@
           <button type="button" class="btn btn-outline btn-sm" id="cancelBookingDrawerBtn">Cancel</button>
         </div>
 
-        <form method="post" action="/instructor/reserve" class="form-stack" id="instructorReserveForm">
+        <form method="post" action="/instructor/reserve" enctype="multipart/form-data" class="form-stack" id="instructorReserveForm">
           <input type="hidden" id="bookClassroomId" name="classroom_id" required />
           <input type="hidden" id="bookReservationDate" name="reservation_date" required />
 
@@ -119,25 +119,56 @@
 
           <div class="grid-2">
             <div>
+              <label for="purpose"><iconify-icon icon="mdi:text-box-outline"></iconify-icon> Purpose</label>
+              <select id="purpose" name="purpose" {% if not user.is_active %}disabled{% else %}required{% endif %}>
+                <option value="" disabled selected>Select purpose...</option>
+                <option value="Meeting">Meeting</option>
+                <option value="Class">Class</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <!-- Pops up on the right when Purpose = Class -->
+            <div id="subjectCodeField" style="display: none;">
               <label for="subject_code"><iconify-icon icon="mdi:book-open-variant"></iconify-icon> Subject Code</label>
               <input
                 type="text"
                 id="subject_code"
                 name="subject_code"
                 placeholder="e.g., IT - 213"
-                {% if not user.is_active %}disabled{% else %}required{% endif %}
+                {% if not user.is_active %}disabled{% endif %}
               />
             </div>
-            <div>
-              <label for="purpose"><iconify-icon icon="mdi:text-box-outline"></iconify-icon> Purpose / Activity</label>
+
+            <!-- Pops up on the right when Purpose = Other -->
+            <div id="descriptionField" style="display: none;">
+              <label for="description"><iconify-icon icon="mdi:note-text-outline"></iconify-icon> Description</label>
               <input
                 type="text"
-                id="purpose"
-                name="purpose"
-                placeholder="e.g., Lecture / Laboratory"
-                {% if not user.is_active %}disabled{% else %}required{% endif %}
+                id="description"
+                name="description"
+                placeholder="Specify purpose / activity"
+                {% if not user.is_active %}disabled{% endif %}
               />
             </div>
+          </div>
+
+          <!-- Supporting Document Upload (Required for Meeting & Other) -->
+          <div id="supportingDocField" style="display: none; margin-top: 0.25rem;">
+            <label for="supporting_doc">
+              <iconify-icon icon="mdi:paperclip"></iconify-icon> Supporting Document
+              <span style="color: #b91c1c; font-weight: 700;">*</span>
+            </label>
+            <input
+              type="file"
+              id="supporting_doc"
+              name="supporting_doc"
+              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+              {% if not user.is_active %}disabled{% endif %}
+            />
+            <small class="muted" style="display: block; margin-top: 0.25rem;">
+              Required for Meeting and Other requests (PDF, JPG, PNG, DOC, DOCX).
+            </small>
           </div>
 
           {% if user.is_active %}
@@ -166,16 +197,81 @@
   </div>
 </div>
 
-{% if not user.is_active %}
 <script>
   document.addEventListener("DOMContentLoaded", () => {
+    const purposeSelect = document.getElementById("purpose");
+    const subjectCodeField = document.getElementById("subjectCodeField");
+    const subjectCodeInput = document.getElementById("subject_code");
+    const descriptionField = document.getElementById("descriptionField");
+    const descriptionInput = document.getElementById("description");
+    const supportingDocField = document.getElementById("supportingDocField");
+    const supportingDocInput = document.getElementById("supporting_doc");
+    const cancelBtn = document.getElementById("cancelBookingDrawerBtn");
+
+    function updatePurposeFields() {
+      if (!purposeSelect) return;
+      const val = (purposeSelect.value || "").toLowerCase();
+
+      if (subjectCodeField) subjectCodeField.style.display = "none";
+      if (subjectCodeInput) subjectCodeInput.required = false;
+      if (descriptionField) descriptionField.style.display = "none";
+      if (descriptionInput) descriptionInput.required = false;
+      if (supportingDocField) supportingDocField.style.display = "none";
+      if (supportingDocInput) supportingDocInput.required = false;
+
+      if (val === "class") {
+        if (subjectCodeField) subjectCodeField.style.display = "block";
+        if (subjectCodeInput && !subjectCodeInput.disabled) {
+          subjectCodeInput.required = true;
+          subjectCodeInput.focus();
+        }
+        if (descriptionInput) descriptionInput.value = "";
+        if (supportingDocInput) supportingDocInput.value = "";
+      } else if (val === "meeting") {
+        if (subjectCodeInput) subjectCodeInput.value = "";
+        if (descriptionInput) descriptionInput.value = "";
+        if (supportingDocField) supportingDocField.style.display = "block";
+        if (supportingDocInput && !supportingDocInput.disabled) {
+          supportingDocInput.required = true;
+        }
+      } else if (val === "other") {
+        if (descriptionField) descriptionField.style.display = "block";
+        if (descriptionInput && !descriptionInput.disabled) {
+          descriptionInput.required = true;
+          descriptionInput.focus();
+        }
+        if (subjectCodeInput) subjectCodeInput.value = "";
+        if (supportingDocField) supportingDocField.style.display = "block";
+        if (supportingDocInput && !supportingDocInput.disabled) {
+          supportingDocInput.required = true;
+        }
+      } else {
+        if (subjectCodeInput) subjectCodeInput.value = "";
+        if (descriptionInput) descriptionInput.value = "";
+        if (supportingDocInput) supportingDocInput.value = "";
+      }
+    }
+
+    if (purposeSelect) {
+      purposeSelect.addEventListener("change", updatePurposeFields);
+      updatePurposeFields();
+    }
+
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", () => {
+        if (purposeSelect) purposeSelect.value = "";
+        updatePurposeFields();
+      });
+    }
+
+    {% if not user.is_active %}
     const form = document.getElementById("instructorReserveForm");
     if (form) {
       form.addEventListener("submit", (e) => {
         e.preventDefault();
       });
     }
+    {% endif %}
   });
 </script>
-{% endif %}
 {% endblock %}

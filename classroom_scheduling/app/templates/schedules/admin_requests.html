@@ -115,6 +115,7 @@
           <th>Date</th>
           <th>Time</th>
           <th>Subject &amp; Purpose</th>
+          <th>Document</th>
           <th>Instructor</th>
           <th>Placed At</th>
           <th>Actions</th>
@@ -130,7 +131,29 @@
             <td><strong>{{ room_label }}</strong></td>
             <td>{{ req.reservation_date }}</td>
             <td>{{ req.start_time | slot_range_12h(req.end_time) }}</td>
-            <td><strong>{{ req.subject_code }}</strong> &mdash; {{ req.purpose }}</td>
+            <td>
+              {% if req.subject_code %}
+                <strong>{{ req.subject_code }}</strong> &mdash; {{ req.purpose }}
+              {% else %}
+                <strong>{{ req.purpose }}</strong>
+              {% endif %}
+            </td>
+            <td>
+              {% if req.supporting_doc %}
+                <a
+                  href="{{ req.supporting_doc }}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-outline btn-sm"
+                  style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; white-space: nowrap;"
+                  title="Open attached supporting document in a new tab"
+                >
+                  <iconify-icon icon="mdi:file-document-outline"></iconify-icon> View Document
+                </a>
+              {% else %}
+                <span class="muted" style="font-size: 0.82rem;">None</span>
+              {% endif %}
+            </td>
             <td>{{ req.instructor.full_name if req.instructor else 'Instructor' }}</td>
             <td>{{ req.created_at | manila_time_12h }}</td>
             <td>
@@ -167,7 +190,8 @@
             <th>Room</th>
             <th>Date</th>
             <th>Time</th>
-            <th>Subject</th>
+            <th>Subject / Purpose</th>
+            <th>Document</th>
             <th>Instructor</th>
             <th>Accepted At</th>
             <th>Action</th>
@@ -183,7 +207,23 @@
               <td><strong>{{ room_label }}</strong></td>
               <td>{{ req.reservation_date }}</td>
               <td>{{ req.start_time | slot_range_12h(req.end_time) }}</td>
-              <td><strong>{{ req.subject_code }}</strong></td>
+              <td><strong>{{ req.subject_code if req.subject_code else req.purpose }}</strong></td>
+              <td>
+                {% if req.supporting_doc %}
+                  <a
+                    href="{{ req.supporting_doc }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm"
+                    style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; white-space: nowrap;"
+                    title="Open attached supporting document in a new tab"
+                  >
+                    <iconify-icon icon="mdi:file-document-outline"></iconify-icon> View Document
+                  </a>
+                {% else %}
+                  <span class="muted" style="font-size: 0.82rem;">None</span>
+                {% endif %}
+              </td>
               <td>{{ req.instructor.full_name if req.instructor else 'Instructor' }}</td>
               <td>{{ req.decided_at | manila_dt_12h }}</td>
               <td>
@@ -218,7 +258,8 @@
             <th>Room</th>
             <th>Date</th>
             <th>Time</th>
-            <th>Subject</th>
+            <th>Subject / Purpose</th>
+            <th>Document</th>
             <th>Instructor</th>
             <th>Rejected At</th>
             <th>Note</th>
@@ -240,7 +281,23 @@
               <td><strong>{{ room_label }}</strong></td>
               <td>{{ req.reservation_date }}</td>
               <td>{{ req.start_time | slot_range_12h(req.end_time) }}</td>
-              <td><strong>{{ req.subject_code }}</strong></td>
+              <td><strong>{{ req.subject_code if req.subject_code else req.purpose }}</strong></td>
+              <td>
+                {% if req.supporting_doc %}
+                  <a
+                    href="{{ req.supporting_doc }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline btn-sm"
+                    style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; white-space: nowrap;"
+                    title="Open attached supporting document in a new tab"
+                  >
+                    <iconify-icon icon="mdi:file-document-outline"></iconify-icon> View Document
+                  </a>
+                {% else %}
+                  <span class="muted" style="font-size: 0.82rem;">None</span>
+                {% endif %}
+              </td>
               <td>{{ req.instructor.full_name if req.instructor else 'Instructor' }}</td>
               <td>{{ req.decided_at | manila_dt_12h }}</td>
               <td><span class="badge badge-danger">{{ note_label }}</span></td>

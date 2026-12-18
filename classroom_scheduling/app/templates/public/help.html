@@ -9,6 +9,30 @@
   <p>Chat with the EVSU AI Assistant for instant guides, or message the Master Administrator directly.</p>
 </section>
 
+<style>
+  .messenger-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0.4rem;
+    padding: 0 1rem 0.5rem 1rem;
+    scrollbar-width: none;
+  }
+  .messenger-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .messenger-chips .chip-pill {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.65rem;
+  }
+  .messenger-chips::after {
+    content: "";
+    flex: 0 0 1rem;
+  }
+</style>
+
 {% if is_admin %}
   <!-- MASTER ADMIN SUPPORT MESSENGER INBOX -->
   <div
@@ -203,6 +227,9 @@
           {% endif %}
           <button type="button" class="chip-pill" data-action-id="booking_rules">
             <iconify-icon icon="mdi:clock-outline"></iconify-icon> Booking Hours &amp; Rules
+          </button>
+          <button type="button" class="chip-pill" data-action-id="forgot_password">
+            <iconify-icon icon="mdi:lock-reset"></iconify-icon> Forgot Password
           </button>
         </div>
 
@@ -790,6 +817,12 @@
         action_text: "View Calendar",
         action_url: "/instructor/schedules",
       },
+      forgot_password: {
+        answer: "If you forgot or lost your password, please message the Master Administrator via the Master Admin tab here in Help & Support Messenger or send an email so they can reset your password for you.",
+        action_text: null,
+        action_url: null,
+        offer_admin_btn: true,
+      },
     };
 
     renderAiHistory();
@@ -797,7 +830,7 @@
     async function handleAiQuery(payload) {
       if (payload.action_id && LOCAL_HELP_MAP[payload.action_id]) {
         const item = LOCAL_HELP_MAP[payload.action_id];
-        appendAiMessage(false, item.answer, item.action_url, item.action_text);
+        appendAiMessage(false, item.answer, item.action_url, item.action_text, Boolean(item.offer_admin_btn));
         return;
       }
 
@@ -814,7 +847,7 @@
             data.answer,
             isLoggedInUser ? data.action_url : null,
             isLoggedInUser ? data.action_text : null,
-            !data.matched
+            !data.matched || data.id === "forgot_password"
           );
           return;
         }
@@ -822,7 +855,7 @@
 
       appendAiMessage(
         false,
-        "I can help with checking room schedules, requesting classrooms (7:00 AM – 9:00 PM), account registration, or managing requests. Pick a topic chip below or chat directly with the Master Admin.",
+        "I can help with checking room schedules, requesting classrooms (7:00 AM – 9:00 PM), account registration, forgot/lost password reset, or managing requests. Pick a topic chip below or chat directly with the Master Admin.",
         null,
         null,
         true

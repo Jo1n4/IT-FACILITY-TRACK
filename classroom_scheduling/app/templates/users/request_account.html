@@ -16,7 +16,7 @@
 
     <form method="post" action="/auth/request-account" id="requestAccountForm" class="form-stack">
       <div class="form-group">
-        <label for="employee_id">Instructor / Employee ID</label>
+        <label for="employee_id">Instructor / Employee ID <span style="color: #b91c1c;">*</span></label>
         <input
           type="text"
           id="employee_id"
@@ -33,20 +33,44 @@
         <small id="empIdNotice" style="display: block; margin-top: 0.25rem; font-weight: 600;"></small>
       </div>
 
+      <div class="grid-2" style="gap: 0.75rem;">
+        <div class="form-group">
+          <label for="surname">Surname <span style="color: #b91c1c;">*</span></label>
+          <input
+            type="text"
+            id="surname"
+            name="surname"
+            value="{{ form_data.surname if form_data else '' }}"
+            required
+            placeholder="e.g., Teves-Cabillo"
+          />
+        </div>
+        <div class="form-group">
+          <label for="first_name">First Name <span style="color: #b91c1c;">*</span></label>
+          <input
+            type="text"
+            id="first_name"
+            name="first_name"
+            value="{{ form_data.first_name if form_data else '' }}"
+            required
+            placeholder="e.g., Johanna Rianzel"
+          />
+        </div>
+      </div>
+
       <div class="form-group">
-        <label for="full_name">Full Name</label>
+        <label for="middle_name">Middle Name <span class="muted">(Optional)</span></label>
         <input
           type="text"
-          id="full_name"
-          name="full_name"
-          value="{{ form_data.full_name if form_data else '' }}"
-          required
-          placeholder="e.g., Jude R. Andrade"
+          id="middle_name"
+          name="middle_name"
+          value="{{ form_data.middle_name if form_data else '' }}"
+          placeholder="e.g., Andrade"
         />
       </div>
 
       <div class="form-group">
-        <label for="email">EVSU Email Address</label>
+        <label for="email">EVSU Email Address <span style="color: #b91c1c;">*</span></label>
         <input
           type="email"
           id="email"
@@ -54,8 +78,8 @@
           value="{{ form_data.email if form_data else '' }}"
           required
           pattern="^[a-zA-Z]+(?:-[a-zA-Z]+)*\.[a-zA-Z]+(?:-[a-zA-Z]+)*@evsu\.edu\.ph$"
-          title="Must follow the firstname.lastname@evsu.edu.ph format (e.g., jude.andrade@evsu.edu.ph)"
-          placeholder="e.g., jude.andrade@evsu.edu.ph"
+          title="Must follow the firstname.lastname@evsu.edu.ph format (e.g., johannarianzel.teves-cabillo@evsu.edu.ph)"
+          placeholder="e.g., johannarianzel.teves-cabillo@evsu.edu.ph"
         />
         <small id="emailNotice" style="display: block; margin-top: 0.35rem; font-weight: 600; color: #6b7280;">
           Format: firstname.lastname@evsu.edu.ph
@@ -63,7 +87,7 @@
       </div>
 
       <div class="form-group">
-        <label for="department">Department</label>
+        <label for="department">Department <span style="color: #b91c1c;">*</span></label>
         {% set selected_dept = form_data.department if form_data and form_data.department else '' %}
         {% set departments = [
           'Information Technology Department',
@@ -81,7 +105,7 @@
       </div>
 
       <div class="form-group">
-        <label for="password">Password</label>
+        <label for="password">Password <span style="color: #b91c1c;">*</span></label>
         <input
           type="password"
           id="password"
@@ -93,7 +117,7 @@
       </div>
 
       <div class="form-group">
-        <label for="confirm_password">Confirm Password</label>
+        <label for="confirm_password">Confirm Password <span style="color: #b91c1c;">*</span></label>
         <input
           type="password"
           id="confirm_password"

@@ -1048,7 +1048,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (reserveForm) {
     reserveForm.addEventListener("submit", (e) => {
-      if (subjectInput) {
+      if (subjectInput && subjectInput.value.trim()) {
         subjectInput.value = formatSubjectCode(subjectInput.value);
       }
       if (startTimePicker && !validateStartAndSyncEnd(false)) {
